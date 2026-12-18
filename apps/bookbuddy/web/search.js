@@ -1,3 +1,5 @@
+import corrections from '../src/main/assets/context.json' with { type: 'json' };
+
 export function normalize(text) {
   return (text || '')
     .toLowerCase()
@@ -59,6 +61,27 @@ const topics = [
   ['children', 'kids', 'bedtime stories', 'fairy tales'],
 ];
 const starters = [
+  ['The Kite Runner', 'Khaled Hosseini'],
+  ['A Thousand Splendid Suns', 'Khaled Hosseini'],
+  ['And the Mountains Echoed', 'Khaled Hosseini'],
+  ['Norwegian Wood', 'Haruki Murakami'],
+  ['A Man Called Ove', 'Fredrik Backman'],
+  ['Murder on the Orient Express', 'Agatha Christie'],
+  ['The Silent Patient', 'Alex Michaelides'],
+  ['The Book Thief', 'Markus Zusak'],
+  ['The God of Small Things', 'Arundhati Roy'],
+  ['The Namesake', 'Jhumpa Lahiri'],
+  ['The Palace of Illusions', 'Chitra Banerjee Divakaruni'],
+  ['The Forty Rules of Love', 'Elif Shafak'],
+  ['The Seven Husbands of Evelyn Hugo', 'Taylor Jenkins Reid'],
+  ['It Ends with Us', 'Colleen Hoover'],
+  ['The Da Vinci Code', 'Dan Brown'],
+  ['Dune', 'Frank Herbert'],
+  ['Sapiens', 'Yuval Noah Harari'],
+  ['The Power of Habit', 'Charles Duhigg'],
+  ['Man’s Search for Meaning', 'Viktor Frankl'],
+  ['The Stationery Shop', 'Marjan Kamali'],
+  ['The Stationery Shop of Tehran', 'Marjan Kamali'],
   ['The Midnight Library', 'Matt Haig'],
   ['The Library Book', 'Susan Orlean'],
   ['The Mom Test', 'Rob Fitzpatrick'],
@@ -106,7 +129,54 @@ export function makeIndex(words, entries) {
   const vocabulary = new Set(words.split('\n'));
   for (const word of normalize([...starters.flat(), ...topics.flat()].join(' ')).split(' '))
     vocabulary.add(word);
-  return { vocabulary, titles };
+  const authors = titles.filter(
+    (r) => r.kind === 'Author' && r.tokens.length >= 2 && r.tokens.length <= 5,
+  );
+  const surnames = new Map();
+  for (const author of authors) {
+    const last = author.text.trim().split(/\s+/).at(-1);
+    if (/^\p{L}{5,}$/u.test(last)) surnames.set(normalize(last), last);
+  }
+  return { vocabulary, titles, authors, surnames };
+}
+
+// Match personal names as a unit before a general dictionary can turn a
+// surname into a different word. Preserve any book title before "by".
+function authorCorrection(text, index) {
+  const [, prefix, name] = text.match(/^([\s\S]*\sby\s+)?([\s\S]+)$/i) || [];
+  const parts = normalize(name).split(' ');
+  if (parts.length > 5 || parts.some((p) => !p || /\d/.test(p))) return '';
+  let best = '',
+    cost = Infinity;
+  function consider(value, d) {
+    if (d < cost) {
+      best = value;
+      cost = d;
+    } else if (d === cost && value !== best) best = '';
+  }
+  if (parts.length === 1) {
+    const word = parts[0];
+    if (word.length < 6 || index.vocabulary.has(word) || index.surnames.has(word)) return '';
+    for (const [surname, value] of index.surnames) {
+      if (word[0] !== surname[0]) continue;
+      const d = distance(word, surname, word.length >= 8 ? 2 : 1);
+      if (d <= 2) consider(value, d);
+    }
+  } else {
+    for (const row of index.authors) {
+      if (row.tokens.length !== parts.length) continue;
+      for (const tokens of [row.tokens, [row.tokens.at(-1), ...row.tokens.slice(0, -1)]]) {
+        let d = 0;
+        for (let i = 0; i < parts.length && d <= 2; i++) {
+          const w = parts[i];
+          d += distance(w, tokens[i], w.length >= 7 ? 2 : w.length >= 4 ? 1 : 0);
+        }
+        if (d === 0) return '';
+        if (d <= 2) consider(row.text, d);
+      }
+    }
+  }
+  return best ? (prefix || '') + best : '';
 }
 
 function spelling(word, vocabulary) {
@@ -128,15 +198,42 @@ function spelling(word, vocabulary) {
   return best;
 }
 
+// Try the longest matching phrase first. A word in isolation, an author's
+// name after "by" and a numerical identifier aren't evidence for a change.
+function contextualTitle(text) {
+  const words = [...text.matchAll(/[\p{L}\p{N}]+/gu)];
+  const keys = words.map((m) => m[0].toLowerCase());
+  const by = keys.indexOf('by', 1);
+  const end = by < 0 ? keys.length : by;
+  for (let n = Math.min(5, end); n >= 2; --n) {
+    for (let start = 0; start <= end - n; ++start) {
+      const edit = corrections[keys.slice(start, start + n).join(' ')];
+      if (!edit) continue;
+      const [offset, to] = edit;
+      const token = words[start + offset],
+        pos = token.index;
+      const replacement =
+        token[0][0] === keys[start + offset][0] ? to : to[0].toUpperCase() + to.slice(1);
+      return text.slice(0, pos) + replacement + text.slice(pos + token[0].length);
+    }
+  }
+  return '';
+}
+
 export function alternative(text, index, authorOnly = false) {
   if (!index || text.length > 160) return '';
   const key = normalize(text);
   if (!key || index.titles.some((row) => row.key === key)) return '';
+  const name = authorCorrection(text, index);
+  if (name && name.length <= 160) return name;
+  if (authorOnly) return '';
+  const corrected = contextualTitle(text);
+  if (corrected && corrected.length <= 160) return corrected;
   // Whole titles disambiguate "Hary Poter" from two unrelated common words.
   const tokens = important(key);
   if (tokens.length >= 2 && tokens.length <= 10) {
     for (const row of index.titles) {
-      if ((authorOnly && row.kind !== 'Author') || row.tokens.length !== tokens.length) continue;
+      if (row.kind === 'Author' || row.tokens.length !== tokens.length) continue;
       let cost = 0;
       for (let i = 0; i < tokens.length && cost <= 2; i++) {
         const part = tokens[i];
@@ -150,13 +247,13 @@ export function alternative(text, index, authorOnly = false) {
     if (changes >= 2 || !/^[a-z]{4,22}$/i.test(part)) return part;
     const lower = part.toLowerCase(),
       replacement = spelling(lower, index.vocabulary);
-    if (lower === replacement) return part;
+    if (lower === replacement || index.surnames.has(lower)) return part;
     changes++;
     return part[0] === lower[0] ? replacement : replacement[0].toUpperCase() + replacement.slice(1);
   });
   // Restore the order and articles of a known title when the keywords agree.
   const target = normalize(fixed);
-  if (!authorOnly && important(target).length >= 2) {
+  if (important(target).length >= 2) {
     const hit = index.titles.find((r) => r.kind === 'Title' && sameWords(target, r.key));
     if (hit && hit.key !== key && !hit.key.includes(key)) return hit.text;
   }
@@ -168,8 +265,21 @@ export function remember(history, text) {
   return key ? [text, ...history.filter((s) => normalize(s) !== key)].slice(0, 12) : history;
 }
 
+// A comma often separates surname and first name. Only split explicit list
+// separators and retain the unmodified catalog field for search and grouping.
+export function authorList(value) {
+  const names = (value || '')
+    .split(/\s*[;\n]\s*/)
+    .map((s) => s.replace(/\s*\(author\)\s*$/i, '').trim())
+    .filter(Boolean);
+  const full = names.join('; ') || 'Author unverified';
+  const long = names.length > 2 || full.length > 38;
+  const preview = long && names.length > 1 ? names[0] + ' …' : full;
+  return { names, preview, long };
+}
+
 export function complete(text, history, index, books, authorOnly = false) {
-  const key = normalize(text);
+  const key = normalize((!authorOnly && contextualTitle(text)) || text);
   const candidates = history.map((text) => ({ text, kind: 'Recent', key: normalize(text) }));
   if (key.length >= 2) {
     for (const b of books) {
@@ -225,7 +335,8 @@ export function localMatches(rows, text, describe) {
   const key = normalize(text);
   if (!key) return rows;
   const terms = key.split(' ');
-  const groups = [[], [], []];
+  const corrected = normalize(contextualTitle(text));
+  const groups = [[], [], [], []];
   for (const row of rows) {
     const name = normalize(describe(row));
     if (name.includes(key)) {
@@ -234,6 +345,7 @@ export function localMatches(rows, text, describe) {
     }
     const words = name.split(' ');
     if (terms.every((term) => words.some((w) => w.startsWith(term)))) groups[1].push(row);
+    else if (corrected && name.includes(corrected)) groups[2].push(row);
     else if (
       terms.every((term) =>
         words.some(
@@ -245,7 +357,7 @@ export function localMatches(rows, text, describe) {
         ),
       )
     )
-      groups[2].push(row);
+      groups[3].push(row);
   }
   return groups.flat();
 }
@@ -282,9 +394,31 @@ export async function lookup(text, other, run) {
     second = alternate.value;
   if (!first && !second?.rows.length) throw literal.reason;
   const key = normalize(text);
-  const exact = first?.rows.some(
-    (r) => normalize(r.title.split(/[:：]/)[0]) === key || normalize(r.author) === key,
-  );
+  // Keep full literal phrases even when a different phrase is more common.
+  const contextual = contextualTitle(text) === other;
+  const matches = (row, key) => {
+    const title = normalize(row.title),
+      author = normalize(row.author);
+    if (
+      normalize(row.title.split(/[:：]/)[0]) === key ||
+      (' ' + author + ' ').includes(' ' + key + ' ') ||
+      (author && sameWords(author, key))
+    )
+      return true;
+    if (!contextual) return false;
+    return (
+      (' ' + title + ' ').includes(' ' + key + ' ') ||
+      key
+        .split(' ')
+        .filter((w) => w !== 'by')
+        .every((w) => (' ' + title + ' ' + author + ' ').includes(' ' + w + ' '))
+    );
+  };
+  const exact = first?.rows.some((r) => matches(r, key));
+  if (contextual && second?.rows.length && !second.rows.some((r) => matches(r, normalize(other)))) {
+    if (!first) throw literal.reason;
+    return { ...first, effective: text };
+  }
   if (second?.rows.length && !exact) return { ...second, effective: other };
   return { ...first, effective: text, suggestion: second?.rows.length ? other : '' };
 }

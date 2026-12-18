@@ -5,6 +5,13 @@ https://github.com/readest/readest
 https://github.com/warreth/OpenlibExtended
 Android libraries include jsoup (MIT), libtorrent4j and libtorrent. Catalog services are independent of BookBuddy.
 
+Contextual spelling data, adapted for BookBuddy in December 2026.
+LanguageTool English confusion_sets.txt (originally After the Deadline homophonedb.txt), LGPL 2.1 or later. Original included in catalog/confusions.txt.
+https://github.com/languagetool-org/languagetool/blob/master/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en/confusion_sets.txt
+SymSpell frequency_bigramdictionary_en_243_342.txt, filtered subset in catalog/bigrams.txt. Copyright (c) 2018 Wolf Garbe, MIT.
+https://github.com/wolfgarbe/SymSpell
+BookBuddy compiles these resources into a phrase lookup table with build-context.mjs. License texts follow in the packaged notices.
+
 English spelling vocabulary from popular-english-words 1.0.2 by Tim Koop (ISC).
 https://github.com/tkoop/popular-english-words
 

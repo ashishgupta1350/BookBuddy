@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   alternative,
+  authorList,
   complete,
   filterRows,
   localMatches,
@@ -16,6 +17,17 @@ const index = makeIndex(
     readFileSync('src/main/assets/' + name + '.txt', 'utf8'),
   ),
 );
+const credits = authorList(
+  'Micah, Angela E (author);Bhangdia, Kayleigh (author);Cogswell, Ian E (author);Zhao, Yingxi (author)',
+);
+assert.equal(credits.preview, 'Micah, Angela E …');
+assert.equal(credits.names.length, 4);
+assert.equal(credits.names[3], 'Zhao, Yingxi');
+assert.equal(credits.long, true);
+assert.equal(authorList('Kamali, Marjan').long, false);
+assert.equal(authorList('Hosseini, Khaled').preview, 'Hosseini, Khaled');
+assert.equal(authorList('Alexander '.repeat(18)).long, true);
+assert.equal(authorList('').preview, 'Author unverified');
 for (const typo of [
   'libary',
   'libarry',
@@ -43,12 +55,73 @@ for (const query of [
 ])
   assert.equal(alternative(query, index), '', query);
 for (const [query, expected] of [
+  ['stationary shop', 'stationery shop'],
+  ['the stationary shop of tehran', 'the stationery shop of tehran'],
+  ['Stationary Shop by Marjan Kamali', 'Stationery Shop by Marjan Kamali'],
+  ['stationery bike', 'stationary bike'],
+  ['loose weight', 'lose weight'],
+  ['piece of mind', 'peace of mind'],
+  ['school principle', 'school principal'],
+  ['human writes', 'human rights'],
+  ['financial advise', 'financial advice'],
+  ['The Kite Runner by Khaled Housseini', 'The Kite Runner by Khaled Hosseini'],
+  ['The Kite Runner by Housseini', 'The Kite Runner by Hosseini'],
   ['midnigt libary', 'The Midnight Library'],
   ['library midnight', 'The Midnight Library'],
   ['Atmoic Habits', 'Atomic Habits'],
   ['Hary Poter', 'Harry Potter'],
 ])
   assert.equal(alternative(query, index), expected);
+for (const word of [
+  'stationary',
+  'stationery',
+  'stationary bike',
+  'stationary state',
+  'stationary distribution',
+  'stationery shop',
+  'stationery store',
+  'The Stationery Shop by Marjan Kamali',
+  'financial advice',
+  'Khaled Hosseini',
+  'Hosseini',
+  'Khaled',
+  '9781594631931',
+])
+  assert.equal(alternative(word, index), '', word);
+for (const authorOnly of [false, true]) {
+  for (const name of [
+    'Khaled Housseini',
+    'Khaled Husseini',
+    'Khalid Hosseini',
+    'Housseini Khaled',
+    'Khaled Hossieni',
+    'Khalid Hossaini',
+  ])
+    assert.equal(alternative(name, index, authorOnly), 'Khaled Hosseini', name);
+  assert.equal(alternative('Housseini', index, authorOnly), 'Hosseini');
+  assert.equal(alternative('Marjin Kamali', index, authorOnly), 'Marjan Kamali');
+}
+assert.equal(alternative('stationary shop', index, true), '');
+assert.ok(complete('stationary shop', [], index, []).some((r) => r.text === 'The Stationery Shop'));
+assert.deepEqual(
+  localMatches(['The Stationery Shop', 'A Stationary Bike'], 'stationary shop', (s) => s),
+  ['The Stationery Shop'],
+);
+const find = async (title, otherTitle) =>
+  lookup('stationary shop', 'stationery shop', async (text) => ({
+    rows: [{ title: text === 'stationary shop' ? title : otherTitle }],
+  }));
+assert.equal((await find('Unrelated', 'The Stationery Shop')).effective, 'stationery shop');
+assert.equal(
+  (await find('The Stationary Shop', 'The Stationery Shop')).effective,
+  'stationary shop',
+);
+assert.equal((await find('Unrelated', 'Unrelated Too')).effective, 'stationary shop');
+const literal = await lookup('Khaled Housseini', 'Khaled Hosseini', async (text) => ({
+  rows: [{ title: 'A novel', author: text.split(' ').reverse().join(', ') }],
+}));
+assert.equal(literal.effective, 'Khaled Housseini');
+assert.equal(literal.suggestion, 'Khaled Hosseini');
 assert.ok(complete('libra', [], index, []).some((r) => r.text === 'The Midnight Library'));
 assert.ok(complete('aust', [], index, [], true).some((r) => r.text === 'Jane Austen'));
 assert.ok(

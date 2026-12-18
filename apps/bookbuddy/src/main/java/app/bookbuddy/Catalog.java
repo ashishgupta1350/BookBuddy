@@ -72,7 +72,9 @@ final class Catalog {
     URL source = new URL(url);
     boolean archive =
       "archive.org".equals(source.getHost()) && source.getPath().startsWith("/download/");
-    if (!archive && !AudioSources.trustedTrack(url)) throw new IOException("Unknown streaming source");
+    if (!archive && !AudioSources.trustedTrack(url)) throw new IOException(
+      "Unknown streaming source"
+    );
     HttpsURLConnection connection = open(url, null, true);
     try {
       URL target = connection.getURL();
@@ -94,7 +96,10 @@ final class Catalog {
 
   static Document html(String src, String ref) throws Exception {
     HttpsURLConnection c = open(src, ref);
-    try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    try (
+      InputStream in = c.getInputStream();
+      ByteArrayOutputStream out = new ByteArrayOutputStream()
+    ) {
       byte[] buf = new byte[32768];
       int n;
       while ((n = in.read(buf)) != -1) {
@@ -128,10 +133,15 @@ final class Catalog {
     if (!audio) {
       // Broad metadata search can fill entire pages with a publisher or series
       // containing the word "library". Keep ISBN and All results unrestricted.
-      String columns = author ? "&columns%5B%5D=a" :
-        all || query.replaceAll("[ -]", "").matches("(?i)(isbn:?)?[0-9]{9,12}[0-9x]") ?
-        "" : "&columns%5B%5D=t&columns%5B%5D=a";
-      return new BookSearch(query, all, path -> fetch(path + columns, false)).run(page, terms);
+      String columns = author
+        ? "&columns%5B%5D=a"
+        : all || query.replaceAll("[ -]", "").matches("(?i)(isbn:?)?[0-9]{9,12}[0-9x]")
+          ? ""
+          : "&columns%5B%5D=t&columns%5B%5D=a";
+      return new BookSearch(query, all, path -> fetch(path + columns, false), !all && !author).run(
+        page,
+        terms
+      );
     }
     String clean = query.trim().replaceAll("(?i)\\s+by\\s+", " ").replaceAll("\\s+", " ");
     String q = page == 1 || terms.isEmpty() ? clean : terms;
@@ -233,6 +243,31 @@ final class Catalog {
       .put("info", info);
   }
 
+  // Match explicit publication-type badges only. A title about writing a
+  // dissertation, a short PDF or a textbook is not evidence of a paper.
+  private static final Pattern NON_BOOK = Pattern.compile(
+    "(?i)^(?:(?:(?:scientific|academic|journal|research|review|magazine|newspaper|scholarly|conference|proceedings|working|discussion) )*(?:article|paper)" +
+      "|article in (?:a )?journal|(?:individual |book |monograph )?chapter|chapter in (?:a )?book" +
+      "|(?:(?:ph\\.?\\s?d\\.?|master(?:['’]?s)?|doctoral|bachelor(?:['’]?s)?|graduate) )?(?:thesis|dissertation))$"
+  );
+
+  // Some journal articles carry a "Book" badge. The serial PII starts with
+  // S + ISSN, unlike book identifiers. A generic DOI alone is insufficient.
+  private static final Pattern SERIAL_DOI = Pattern.compile(
+    "(?i)\\bDOI:\\s*10\\.1016/S\\d{4}-\\d{3}[0-9X]\\(\\d{2}\\)\\d{5}-[0-9X]\\b"
+  );
+
+  private static boolean nonBook(Element cell) {
+    if (SERIAL_DOI.matcher(cell.text()).find()) return true;
+    for (Element tag : cell.select("a[title], .badge[title], [data-type]")) {
+      if (
+        NON_BOOK.matcher(tag.attr("title").strip()).matches() ||
+        NON_BOOK.matcher(tag.attr("data-type").strip()).matches()
+      ) return true;
+    }
+    return false;
+  }
+
   static JSONArray lib(Document doc) throws Exception {
     JSONArray out = new JSONArray();
     Set<String> seen = new HashSet<>();
@@ -260,9 +295,10 @@ final class Catalog {
         c.get(old ? 7 : 6).text(),
         c.get(old ? 4 : 3).text()
       ).replaceAll("(^ · | · $)", "");
+      c.get(1).select("input.taghide + label").remove();
       JSONObject result = item(key, false, a.text(), c.get(1).text(), fmt, info)
         .put("canRead", BOOK.contains(fmt))
-        .put("article", cell.selectFirst("a[title*=article]") != null)
+        .put("article", nonBook(cell))
         .put("language", c.get(old ? 6 : 4).text());
       String path = thumb == null ? "" : thumb.attr("src");
       if (path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")) {
@@ -284,7 +320,10 @@ final class Catalog {
       !LIB.contains(host) || !path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")
     ) throw new IOException();
     HttpsURLConnection c = open("https://" + host + path, "https://" + host + "/");
-    try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+    try (
+      InputStream in = c.getInputStream();
+      ByteArrayOutputStream out = new ByteArrayOutputStream()
+    ) {
       byte[] buf = new byte[8192];
       int n;
       while ((n = in.read(buf)) != -1) {

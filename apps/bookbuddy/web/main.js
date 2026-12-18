@@ -1,5 +1,6 @@
 import {
   alternative,
+  authorList,
   complete,
   filterRows,
   localMatches,
@@ -229,6 +230,7 @@ function groupBooks(rows) {
       title &&
       groups.find((g) => {
         if (g.article || g.language !== r.language || g.main !== title) return false;
+        if (g.author.split(';').length !== r.author.split(';').length) return false;
         const shared = g.words.filter((x) => author.includes(x)).length;
         return (
           (author.length && shared === Math.min(author.length, g.words.length) && shared >= 2) ||
@@ -242,6 +244,11 @@ function groupBooks(rows) {
   }
   return groups;
 }
+function authors(value) {
+  const { names, preview, long } = authorList(value);
+  if (!long) return `<small class="crop">${esc(preview)}</small>`;
+  return `<details class="author-list${names.length === 1 ? ' single' : ''}"><summary><span class="crop">${esc(preview)}</span></summary><div class="names" tabindex="0" aria-label="Author list">${names.map((name) => `<div>${esc(name)}</div>`).join('')}</div></details>`;
+}
 function editions(group, selected) {
   const files = group.editions,
     chosen = files.find((f) => f.id === selected) || files[0];
@@ -251,7 +258,7 @@ function editions(group, selected) {
     saved?.state === 'ready' ? 'open' : saved?.state === 'working' ? 'manage' : 'download';
   modal(
     'Choose edition',
-    `<div class="edition">${cover(chosen.cover ? chosen : group)}<div><h3>${esc(chosen.title)}</h3><small>${esc(chosen.author)}</small></div></div>
+    `<div class="edition">${cover(chosen.cover ? chosen : group)}<div><h3>${esc(chosen.title)}</h3>${authors(chosen.author)}</div></div>
  <div class="chips">${formats.map((f) => `<button class="${chosen.format === f ? 'chosen' : ''}" data-do="edition:${files.find((v) => v.format === f).id}">${esc(f.toUpperCase())}</button>`).join('')}</div>
  ${files
    .filter((f) => f.format === chosen.format)
@@ -270,8 +277,8 @@ function row(r) {
     op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail',
     quickPlay = !!r.audio && !ready && (r.archive || r.direct);
   const pct = Number(storage[r.id + 'pct'] || 0);
-  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || 'Author unverified')}</small>
- <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+  return `<div class="row"><div class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><button class="book-title"><span class="crop">${esc(r.title)}</span></button>${authors(r.author)}
+ <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></div>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
   const suggestions = ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
@@ -774,7 +781,7 @@ function detail(b) {
   const ok = b.audio || b.canRead;
   modal(
     b.title,
-    `<p>${esc(b.author || 'Author unverified')}<br>${esc([b.format.toUpperCase(), editionInfo(b)].filter(Boolean).join(' · '))}</p>
+    `<div class="detail-authors">${authors(b.author)}</div><p>${esc([b.format.toUpperCase(), editionInfo(b)].filter(Boolean).join(' · '))}</p>
  ${
    ok
      ? `<p>${b.archive || b.direct ? 'Download this recording to listen offline.' : b.audio ? 'This download uses peer-to-peer sharing. Peers can see your IP address and receive parts of the file while it downloads. Sharing stops when the download ends.' : 'Download this edition to read offline.'}</p>
@@ -797,7 +804,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.7</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
+    `<p>Android preview · 0.1.8</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
@@ -1159,6 +1166,7 @@ window.folderChanged = () => {
   refreshDevice(true);
 };
 document.addEventListener('click', async (e) => {
+  if (e.target.closest('.author-list')) return;
   const target = e.target.closest('[data-do]');
   if (!target) return;
   const [op, id] = target.dataset.do.split(':'),

@@ -1,15 +1,16 @@
-# BookBuddy 0.1.7 for Android
+# BookBuddy 0.1.8 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install BookBuddy-0.1.7.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install BookBuddy-0.1.8.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
 - Discover suggests titles and authors from bundled data, saved books and recent searches. It keeps up to 12 recent searches per media type locally. Tap the search field to revisit or remove them. Clear all clears that media type. Typing does not call a catalog.
+- BookBuddy checks author names against the bundled catalog before general spelling. For title searches it checks neighboring words for common mix-ups, such as stationary shop and stationery shop. Exact author and title matches take priority. Author mode skips the general English spell checker. The offline directory and English phrases are finite, so unusual spellings and names may still need manual editing.
 - On submission BookBuddy can try one alternate spelling or reordered title using an offline English vocabulary and title list. A correction shows the wording used and a button to search the original. Related searches suggest topics, authors or titles. They run only after you tap a suggestion. This is keyword matching with a limited set of related topics.
 - Filters apply to loaded results, including additional batches from Load more results. Choose a format, language when available, readable ebooks or immediately playable audio. Library and On device support local spelling and word-order matching.
-- Books is the default LibGen search. Author restricts the query to the author field. All results includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
+- Books is the default LibGen search. It hides explicit article, paper, thesis, dissertation, and chapter type labels and recognizes journal records with an Elsevier serial publication identifier even if misfiled as books. Titles, file formats and page counts alone never trigger this filter. Author restricts the query to the author field. All results includes journals. Author matches and original books are preferred over mentions and adaptations. The device language helps break ties. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Long contributor lists expand with Show all authors and collapse with Show less. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
 - Open a saved EPUB and tap the center to hide or reveal controls. Use the text menu for typeface, size, color, spacing, margins, alignment and page or scroll mode. Use the magnifier for in-book search, the bookmark icon to save or revisit a position, and the list for chapters. PDF controls support swiping, bookmarks, page navigation and zoom.
 - Audiobook search checks Internet Archive, LibriVox, Project Gutenberg, Find Audiobook, and AudioBookBay in parallel. The first four support direct audio where the catalog exposes downloadable files. AudioBookBay uses BitTorrent. Matching editions appear in one list under BookBuddy's audiobook search. Searches can return results while a catalog is offline. Catalog metadata may be incomplete.
 
@@ -52,6 +53,10 @@ adb install -r build/outputs/apk/release/BookBuddy-release.apk
 adb install -r build/outputs/apk/androidTest/release/BookBuddy-release-androidTest.apk
 adb shell am instrument -w app.bookbuddy.test/app.bookbuddy.Verify
 ```
+
+## Spelling data
+
+The build uses a local copy of the English [LanguageTool confusion sets](https://github.com/languagetool-org/languagetool/blob/master/languagetool-language-modules/en/src/main/resources/org/languagetool/resource/en/confusion_sets.txt) and a filtered subset of [SymSpell English bigrams](https://github.com/wolfgarbe/SymSpell/blob/master/SymSpell/frequency_bigramdictionary_en_243_342.txt). To refresh the subset, run `node build-context.mjs path/to/frequency_bigramdictionary_en_243_342.txt` after the initial build. `catalog/phrases.txt` adds evidence for titles and less frequent phrases. Normal builds compile these files offline. The APK includes the resulting table and license notices. No third-party spell checking service or semantic model is used.
 
 ## Sources
 

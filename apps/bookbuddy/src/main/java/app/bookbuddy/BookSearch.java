@@ -14,16 +14,28 @@ final class BookSearch {
     Document get(String relative) throws Exception;
   }
 
-  private static final String BOOKS = "&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&topics%5B%5D=c";
+  private static final String BOOKS =
+    "&topics%5B%5D=l&topics%5B%5D=f&topics%5B%5D=r&topics%5B%5D=c";
   private static final Pattern PAGE_COUNT = Pattern.compile("new Paginator\\([^,]+,\\s*(\\d+),");
   private static final Pattern SEPARATOR = Pattern.compile("(?i)\\s+by\\s+");
   private final String raw, title, author;
-  private final boolean all;
+  private final boolean all, booksOnly;
+  private static final Pattern DERIVATIVE = Pattern.compile(
+    "\\b(?:play script|adapted from|based on the novel|study guide|reading guide|summary of|summary and analysis|book summary|stage adaptation)\\b"
+  );
+  private static final String DEVICE_LANGUAGE = Locale.getDefault().getDisplayLanguage(
+    Locale.ENGLISH
+  );
   private final Fetch fetch;
 
   BookSearch(String query, boolean all, Fetch fetch) {
+    this(query, all, fetch, !all);
+  }
+
+  BookSearch(String query, boolean all, Fetch fetch, boolean booksOnly) {
     this.fetch = fetch;
     this.all = all;
+    this.booksOnly = booksOnly;
     raw = query.trim().replaceAll("\\s+", " ");
     String[] parts = SEPARATOR.split(raw, 2);
     title = parts[0];
@@ -42,8 +54,10 @@ final class BookSearch {
   static List<String> keywords(String s) {
     List<String> words = new ArrayList<>();
     for (String word : norm(s).split(" ")) {
-      if (!word.isEmpty() && !Set.of("the","a","an","of","and","by","in","to","for").contains(word))
-        words.add(word);
+      if (
+        !word.isEmpty() &&
+        !Set.of("the", "a", "an", "of", "and", "by", "in", "to", "for").contains(word)
+      ) words.add(word);
     }
     return words;
   }
@@ -128,15 +142,42 @@ final class BookSearch {
       titleWords > 0 &&
       titleWords < terms.length &&
       target.startsWith(main + " ");
-    boolean reordered = !exact && unordered(target,main,"") && keywords(main).size()==keywords(target).size();
-    int score = exact ? 1000 : combined ? 950 : reordered ? 920 : starts ? 850 : phrase ? 710 :
-      authorOnly ? 680 : unordered(target,t,a) ? 520 : 0;
+    boolean reordered =
+      !exact && unordered(target, main, "") && keywords(main).size() == keywords(target).size();
+    int score = exact
+      ? 1000
+      : combined
+        ? 950
+        : reordered
+          ? 920
+          : starts
+            ? 850
+            : phrase
+              ? 710
+              : authorOnly
+                ? 680
+                : unordered(target, t, a)
+                  ? 520
+                  : 0;
     score += (200 * coverage) / terms.length + (100 * titleWords) / terms.length;
     int names = nameHits(writer, a);
     boolean attributed = writer.isEmpty() || names == writer.split(" ").length;
     if (!writer.isEmpty()) score += attributed ? 500 : names > 0 ? 170 : 0;
     boolean article = row.optBoolean("article");
     if (article) score -= 600;
+    boolean derivative = DERIVATIVE.matcher(t).find() && !DERIVATIVE.matcher(target).find();
+    if (derivative) score -= 410;
+    // Prefer a credited author over a passing mention in another book's subtitle.
+    if (authorOnly && writer.isEmpty()) score += 240;
+    // When two editions have the same title, a sole author credit is more
+    // specific than one that also lists a translator or stage adapter.
+    if ((!writer.isEmpty() && attributed) || authorOnly) {
+      String credit = writer.isEmpty() ? target : writer;
+      if (credit.split(" ").length == a.split(" ").length) score += 45;
+    }
+    boolean localLanguage =
+      !DEVICE_LANGUAGE.isEmpty() && DEVICE_LANGUAGE.equalsIgnoreCase(row.optString("language"));
+    if (localLanguage) score += 60;
     boolean readable = row.optBoolean("audio") || row.optBoolean("canRead");
     if (!readable) score -= 230;
     if (row.optString("format").equals("epub")) score += 45;
@@ -145,7 +186,15 @@ final class BookSearch {
     return new Ranked(
       row,
       score,
-      !article && attributed && (exact || reordered || combined || starts || authorOnly) && readable
+      !article &&
+        !derivative &&
+        attributed &&
+        (exact ||
+          reordered ||
+          combined ||
+          starts ||
+          (authorOnly && (localLanguage || !row.has("language")))) &&
+        readable
     );
   }
 
@@ -182,6 +231,7 @@ final class BookSearch {
     boolean strong = false;
     for (int i = 0; i < page.items.length(); i++) {
       JSONObject row = page.items.getJSONObject(i);
+      if (booksOnly && row.optBoolean("article")) continue;
       Ranked r = rank(row);
       unique.putIfAbsent(row.getString("key"), r);
       strong |= r.strong;
@@ -215,6 +265,20 @@ final class BookSearch {
     }
     Map<String, Ranked> unique = new LinkedHashMap<>();
     boolean strong = merge(unique, page);
+    // A query containing "by" sometimes retrieves only books whose subtitles
+    // mention the requested author. Try the title itself and rank using both.
+    if (index == 1 && !author.isEmpty() && !terms.equals(title) && !strong) {
+      try {
+        Page byTitle = get(title, 1);
+        if (byTitle.items.length() > 0) {
+          terms = title;
+          page = byTitle;
+          strong = merge(unique, page);
+        }
+      } catch (IOException unavailable) {
+        // Keep the literal results when the additional lookup is unavailable.
+      }
+    }
     // The host often enforces 25 hits even when asked for 100. Scan ahead on weak
     // matches, then return the first unread server page so paging never repeats a batch.
     int last = index;
@@ -233,9 +297,9 @@ final class BookSearch {
     ranked.sort((l, r) -> Integer.compare(r.score, l.score));
     JSONArray rows = new JSONArray();
     for (Ranked r : ranked) {
-      if (missingName.isEmpty() || nameHits(missingName, norm(r.row.optString("author"))) > 0) rows.put(
-        r.row
-      );
+      if (
+        missingName.isEmpty() || nameHits(missingName, norm(r.row.optString("author"))) > 0
+      ) rows.put(r.row);
     }
     if (!missingName.isEmpty() && rows.length() == 0) return new JSONObject()
       .put("rows", rows)

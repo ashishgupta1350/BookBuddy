@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { words } from 'popular-english-words';
 const out = 'src/main/assets/';
 mkdirSync(out, { recursive: true });
+await import('./build-context.mjs');
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
 for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);
 // Preserve frequency order for spelling ties. Supplement general English with
@@ -57,7 +58,16 @@ for (const dep of [
       break;
     } catch {}
 }
-for (const name of ['libtorrent4j', 'libtorrent', 'fflate', 'jsoup', 'zip.js', 'LICENSE-2.0.txt'])
+for (const name of [
+  'libtorrent4j',
+  'libtorrent',
+  'fflate',
+  'jsoup',
+  'zip.js',
+  'LICENSE-2.0.txt',
+  'LanguageTool',
+  'SymSpell',
+])
   notices += '\n\n' + name + '\n' + readFileSync('notices/' + name + '.txt', 'utf8');
 writeFileSync(out + 'notices.txt', notices);
 await build({

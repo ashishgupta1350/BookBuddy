@@ -409,8 +409,10 @@ section > .between {
   -webkit-box-orient: vertical;
   overflow-wrap: anywhere;
 }
-.row small {
+.row small:not(.crop) {
   display: block;
+}
+.row small {
   line-height: 1.42;
   margin-top: 4px;
   overflow-wrap: anywhere;
@@ -476,11 +478,76 @@ section > .between {
   height: 60px;
 }
 .bookbutton {
+  display: flex;
+  align-items: center;
+  font-weight: 600;
+  cursor: pointer;
   flex: 1;
   min-width: 0;
   text-align: left;
   justify-content: flex-start;
   gap: 13px;
+}
+.book-title {
+  display: block;
+  font-size: 16px;
+  line-height: 1.3;
+  text-align: left;
+  width: 100%;
+  font-weight: 700;
+}
+.author-list {
+  color: var(--quiet);
+  font-size: 13px;
+  line-height: 1.42;
+  overflow-wrap: anywhere;
+  margin-top: 4px;
+  cursor: auto;
+}
+.author-list summary {
+  cursor: pointer;
+  list-style: none;
+}
+.author-list summary::-webkit-details-marker {
+  display: none;
+}
+.author-list summary::after {
+  display: block;
+  padding: 5px 0;
+  font-weight: 600;
+  color: var(--teal);
+  content: 'Show all authors';
+}
+.author-list.single summary::after {
+  content: 'Read more';
+}
+.author-list[open] summary::after {
+  content: 'Show less';
+}
+.author-list[open] summary .crop {
+  display: none;
+}
+.author-list .names {
+  max-height: min(30dvh, 220px);
+  padding: 6px 10px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-left: 2px solid var(--line);
+  user-select: text;
+  font-weight: 400;
+}
+.author-list .names div + div {
+  margin-top: 6px;
+}
+.edition > div:last-child {
+  min-width: 0;
+  flex: 1;
+}
+.edition .cover {
+  flex: none;
+}
+.detail-authors {
+  margin-top: 12px;
 }
 .hint {
   font-size: 13px;

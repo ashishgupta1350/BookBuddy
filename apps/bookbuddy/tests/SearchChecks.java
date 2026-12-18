@@ -45,10 +45,82 @@ public class SearchChecks {
       .getJSONArray("rows")
       .getJSONObject(0);
     check(
-      mom.getString("title").equals("The Mom Test") && mom.getString("author").contains("Fitzpatrick"),
+      mom.getString("title").equals("The Mom Test") &&
+        mom.getString("author").contains("Fitzpatrick"),
       "article or series first"
     );
     check(mom.has("cover") && mom.getString("format").equals("epub"), "cover shifted columns");
+    StringBuilder mixed = new StringBuilder(article);
+    String mislabeled = row(112,"Global investments","Multiple","Book","pdf")
+      .replace("Global investments</a>", "Global investments</a><br><a>DOI: 10.1016/s2214-109x(23)00007-4</a>");
+    String textbook = row(113,"Physics","Professor","Book","pdf")
+      .replace("Physics</a>", "Physics</a><br><a>DOI: 10.1016/B978-0-12-123456-7</a>");
+    JSONArray filtered = new BookSearch("Physics",false,path->results(mislabeled+textbook))
+      .run(1,"").getJSONArray("rows");
+    check(filtered.length()==1 && filtered.getJSONObject(0).getString("title").equals("Physics"),"distinguish journal and book identifiers");
+    int number = 15;
+    for (String label : List.of(
+      "Article",
+      "Paper",
+      "Scientific article",
+      "Research paper",
+      "Conference paper",
+      "Ph.D. Thesis",
+      "Master’s thesis",
+      "Dissertation",
+      "Chapter",
+      "Book chapter",
+      "Chapter in a book"
+    ))
+      mixed.append(row(number++, "Writing", "Author", label, "pdf"));
+    int excluded = number - 15 + 1;
+    for (String label : List.of(
+      "Book",
+      "Textbook",
+      "Anthology",
+      "Study guide",
+      "Conference proceedings",
+      ""
+    ))
+      mixed.append(row(number++, "Writing a Dissertation", "Author", label, "pdf"));
+    BookSearch.Fetch fixture = path -> results(mixed.toString());
+    check(
+      new BookSearch("writing", false, fixture).run(1, "").getJSONArray("rows").length() == 6,
+      "hide only non-book badges"
+    );
+    check(
+      new BookSearch("writing", true, fixture).run(1, "").getJSONArray("rows").length() ==
+        6 + excluded,
+      "all results retain papers"
+    );
+    check(
+      new BookSearch("writing", false, fixture, false).run(1, "").getJSONArray("rows").length() ==
+        6 + excluded,
+      "author scope unchanged"
+    );
+    String script = row(
+      55,
+      "The Kite Runner (Play Script): Based on the Novel by Khaled Hosseini",
+      "Matthew Spangler",
+      "Book",
+      "epub"
+    );
+    String original = row(56, "The Kite Runner", "Hosseini, Khaled", "Book", "pdf");
+    JSONObject novelist = new BookSearch("Khaled Hosseini", false, path ->
+      results(script + original)
+    ).run(1, "");
+    check(
+      novelist.getJSONArray("rows").length() == 2 &&
+        novelist.getJSONArray("rows").getJSONObject(0).getString("title").equals("The Kite Runner"),
+      "prefer author to adaptation"
+    );
+    JSONObject writtenBy = new BookSearch("The Kite Runner by Khaled Hosseini", false, path ->
+      results(path.contains("Hosseini") ? script : original)
+    ).run(1, "");
+    check(
+      writtenBy.getJSONArray("rows").getJSONObject(0).getString("title").equals("The Kite Runner"),
+      "title fallback when only adaptation matches"
+    );
     String unrelated = row(3, "Prediction of power generation", "A. Writer", "Book", "pdf");
     String target = row(
       4,
@@ -75,15 +147,48 @@ public class SearchChecks {
     }
     BookSearch audio = new BookSearch("rich dad poor dad", false, null);
     BookSearch loose = new BookSearch("library midnight", false, null);
-    JSONObject novel = Catalog.item("n",true,"The Midnight Library","Matt Haig","mp3","");
-    JSONObject study = Catalog.item("s",true,"Library Midnight Reading Research","Various","mp3","");
-    check(loose.rank(novel).strong && loose.rank(novel).score>loose.rank(study).score,"unordered main title");
-    check(AudioSources.matches("machine wells time","The Time Machine","H. G. Wells"),"unordered title and author");
-    check(AudioSources.matches("prejudice pride","Pride and Prejudice","Jane Austen"),"missing conjunction");
-    check(!AudioSources.matches("rich dad poor dad","Rich Dad","Poor"),"duplicate words");
-    check(BookSearch.unordered("garcia cien", "Cien años de soledad","Gabriel García Márquez"),"accents");
-    JSONObject match = Catalog.item("a", true, "Rich Dad Poor Dad", "Robert Kiyosaki", "m4b", "10 MB");
-    JSONObject collection = Catalog.item("b", true, "Business Collection", "Various", "mp3", "5 GB");
+    JSONObject novel = Catalog.item("n", true, "The Midnight Library", "Matt Haig", "mp3", "");
+    JSONObject study = Catalog.item(
+      "s",
+      true,
+      "Library Midnight Reading Research",
+      "Various",
+      "mp3",
+      ""
+    );
+    check(
+      loose.rank(novel).strong && loose.rank(novel).score > loose.rank(study).score,
+      "unordered main title"
+    );
+    check(
+      AudioSources.matches("machine wells time", "The Time Machine", "H. G. Wells"),
+      "unordered title and author"
+    );
+    check(
+      AudioSources.matches("prejudice pride", "Pride and Prejudice", "Jane Austen"),
+      "missing conjunction"
+    );
+    check(!AudioSources.matches("rich dad poor dad", "Rich Dad", "Poor"), "duplicate words");
+    check(
+      BookSearch.unordered("garcia cien", "Cien años de soledad", "Gabriel García Márquez"),
+      "accents"
+    );
+    JSONObject match = Catalog.item(
+      "a",
+      true,
+      "Rich Dad Poor Dad",
+      "Robert Kiyosaki",
+      "m4b",
+      "10 MB"
+    );
+    JSONObject collection = Catalog.item(
+      "b",
+      true,
+      "Business Collection",
+      "Various",
+      "mp3",
+      "5 GB"
+    );
     check(
       audio.rank(match).strong && audio.rank(match).score > audio.rank(collection).score,
       "audio title"
@@ -120,7 +225,10 @@ public class SearchChecks {
     check(ArchiveAudio.select(meta).length() == 0, "exclude restricted item");
     JSONObject sameRecording = new JSONObject(match.toString()).put("source", "Duplicate");
     check(
-      AudioSearch.merge("rich dad poor dad", new ArrayList<>(List.of(collection, match, sameRecording)))
+      AudioSearch.merge(
+        "rich dad poor dad",
+        new ArrayList<>(List.of(collection, match, sameRecording))
+      )
         .getJSONObject(0)
         .getString("id")
         .equals(match.getString("id")),
