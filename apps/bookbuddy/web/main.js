@@ -1,3 +1,7 @@
+import { picks, genres, recommend, signals } from './explore.js';
+import { dayKey } from './reading.js';
+import { activity } from './activity.js';
+import { topicFor, topicLookup, releaseModel } from './semantic.js';
 import {
   alternative,
   authorList,
@@ -24,6 +28,12 @@ import {
   Headphones,
   Plus,
   Info,
+  Settings,
+  Moon,
+  Sparkles,
+  Target,
+  PartyPopper,
+  ListFilter,
   Search,
   ArrowRight,
   X,
@@ -121,6 +131,7 @@ let tab = 'discover',
   filters = {},
   effective = '',
   suggestion = '',
+  topicName = '',
   nextPage = 0,
   nextTerms = '',
   loadingMore = false,
@@ -137,12 +148,37 @@ let tab = 'discover',
   downloadFilter = 'all',
   position = 0;
 const storage = localStorage;
+const prefs = {
+  dark: false,
+  semantic: false,
+  audiobooks: true,
+  history: true,
+  suggestions: true,
+  tracking: true,
+  celebrate: true,
+  personalize: true,
+};
+const reading = activity({ prefs, modal, ico, btn, esc, $, call });
+function visible(b) {
+  return (
+    prefs.audiobooks ||
+    !(b.audio || ['m4b', 'mp3', 'm4a', 'aac', 'ogg', 'flac', 'opus', 'wav'].includes(b.format))
+  );
+}
+function saved(b) {
+  return b.state === 'ready' && visible(b);
+}
+function appearance() {
+  document.documentElement.classList.toggle('dark', prefs.dark);
+  document.documentElement.classList.toggle('no-audio', !prefs.audiobooks);
+}
 const brand = `<div class="word"><svg width="32" height="32" viewBox="0 0 32 32"><rect rx="10" width="32" height="32" fill="#12584a"/><path fill="#fff8e8" d="M5 9Q10 8 15 11V25Q10 22 5 23ZM17 11Q22 8 27 9V23Q22 22 17 25Z"/><path fill="#ef945e" d="M20 7H24V16L22 14L20 16Z"/></svg>BookBuddy</div>`;
 const header = () =>
-  `<header>${brand}<div class="line">${btn('about', Info, 'About', 'round flat tiny')}${btn('import', Plus, 'Import from device')}</div></header>`;
+  `<header>${brand}<div class="line">${reading.button() + btn('settings', Settings, 'Settings', 'round flat tiny')}${btn('import', Plus, 'Import from device')}</div></header>`;
 const nav = () =>
   `<div id="mini"></div><nav>${[
     ['discover', 'Discover', Compass],
+    ['explore', 'Explore', Sparkles],
     ['library', 'Library', LibraryBig],
     ['transfers', 'Downloads', ArrowDownToLine],
     ['device', 'On device', FolderOpen],
@@ -280,28 +316,56 @@ function row(r) {
   return `<div class="row"><div class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><button class="book-title"><span class="crop">${esc(r.title)}</span></button>${authors(r.author)}
  <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></div>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
+
+let genre = -1;
+function explore() {
+  const date = new Date(),
+    seed = dayKey(date);
+  const personal = prefs.tracking && prefs.personalize;
+  const history = personal ? signals(reading.history, books, storage, date) : [];
+  const { forYou, tailored, shelves } = recommend(history, books, seed);
+  const cards = (list) =>
+    list
+      .map(
+        (
+          p,
+        ) => `<button class="pick" data-do="pickBook:${p.id}" aria-label="Find ${esc(p.title)} by ${esc(p.author)}">
+ <span aria-hidden="true" class="jacket design${p.id % 4}" style="--jacket:${['#174944', '#913f30', '#2f4165', '#713957', '#4d5932', '#713e26', '#38315e'][p.id % 7]}">
+ <span>${esc(p.title)}</span>${ico([Mountain, Feather, Sun, Star, Flower2, BookOpen][p.id % 6], 34)}</span>
+ <strong class="crop">${esc(p.title)}</strong><small class="crop">${esc(p.author)}</small></button>`,
+      )
+      .join('');
+  const shelf = (title, rows, i) =>
+    `<section class="genre"><div class="between"><h3>${esc(title)}</h3><button class="text" data-do="genre:${i}">See all ${ico(ChevronRight, 15)}</button></div><div class="rail">${cards(rows)}</div></section>`;
+  const selected = genre === -1 ? forYou : picks.filter((p) => p.genre === genre);
+  return `<div class="between"><h1>Explore</h1><button class="text" data-do="genres">${ico(ListFilter, 17)} Genres</button></div>
+ ${
+   genre === -1
+     ? `<section class="personal"><h2>${tailored ? 'Based on your reads' : 'Today’s picks'}</h2>
+ <p>${tailored ? 'More ' + esc(genres[forYou[0].genre].toLowerCase()) + ' and a few surprises.' : personal ? 'Read a little and your picks will adapt.' : 'A fresh mix of genres every day.'}</p>
+ <div class="rail">${cards(selected)}</div></section>
+ ${shelves.map((s) => shelf(s.name, s.books, s.i)).join('')}`
+     : `<button class="text back-mix" data-do="genre:-1">${ico(ChevronLeft, 17)} All recommendations</button><h2>${esc(genres[genre])}</h2><div class="pick-grid">${cards(selected)}</div>`
+ }`;
+}
 function discover() {
-  const suggestions = ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
   const category = audio ? 'Audiobooks' : 'Ebooks';
   return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
- <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
+ <div class="segment media-filters"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
 
  <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search BookBuddy" name="query" autocomplete="off" aria-controls="completions" aria-expanded="false" required maxlength="160" placeholder="Search BookBuddy" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
  <div id="completions" hidden></div>
  ${
    !query
      ? audio
-       ? '<p class="hint">Search by audiobook title or author.</p>'
-       : `<p class="hint">Search by title or author.</p><section><h2>Explore by author</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
- ${
-   books.some((b) => b.state === 'ready')
-     ? `<section><div class="between"><h2>Recently added</h2><button class="text" data-do="tab:library">See all</button></div>${books
-         .filter((b) => b.state === 'ready')
-         .slice(0, 2)
-         .map(row)
-         .join('')}</section>`
-     : `<section><button class="row" data-do="import">${ico(Plus)}<div class="fill"><h3>Open a local file</h3><small>EPUB, PDF, MP3, M4B and more</small></div>${ico(ChevronRight)}</button></section>`
- }`
+       ? ''
+       : books.some(saved)
+         ? `<section><div class="between"><h2>Recently added</h2><button class="text" data-do="tab:library">See all</button></div>${books
+             .filter(saved)
+             .slice(0, 2)
+             .map(row)
+             .join('')}</section>`
+         : `<section><button class="row" data-do="import">${ico(Plus)}<div class="fill"><h3>Open a local file</h3><small>EPUB, PDF${prefs.audiobooks ? ', MP3, M4B' : ''} and more</small></div>${ico(ChevronRight)}</button></section>`
      : `<section><div class="between"><h2>${category}</h2><button class="text" data-do="clear">Clear ${ico(X, 16)}</button></div>
  ${
    audio
@@ -343,14 +407,14 @@ function looksLikeBook(b) {
   );
 }
 function device() {
-  const formats = [...new Set(local.rows.map((b) => b.format))].sort();
+  const formats = [...new Set(local.rows.filter(visible).map((b) => b.format))].sort();
   return `<div class="between"><h1>On device</h1><button class="text" data-do="folder">${ico(Plus, 17)} Add folder</button></div>
   <div class="between auto-scan"><div><h3>Automatic scan</h3><small>${local.auto ? 'Shared storage access is on' : 'Find books in shared storage'}</small></div><button class="text" data-do="${local.auto ? 'autoOff' : 'autoPrompt'}">${local.auto ? 'Turn off' : 'Turn on'}</button></div>
-  <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : local.auto ? 'You can also add a folder.' : 'Choose a folder to find ebooks and audio files on this device.'}</p>
+  <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : local.auto ? 'You can also add a folder.' : 'Choose a folder to find books on this device.'}</p>
   ${
     local.folders.length || local.auto
       ? `<div class="chips"><button class="${booksOnly ? 'chosen' : ''}" data-do="fileScope:books" aria-pressed="${booksOnly}">Books only</button><button class="${booksOnly ? '' : 'chosen'}" data-do="fileScope:all" aria-pressed="${!booksOnly}">All files</button></div>
-  <p class="hint">${booksOnly ? 'PDFs and audio appear here when their names or folders suggest books. M4B audiobooks are always included.' : ''}</p>
+  <p class="hint">${booksOnly ? (!prefs.audiobooks ? 'PDFs appear when their names or folders suggest books.' : 'PDFs and audio appear here when their names or folders suggest books. M4B audiobooks are always included.') : ''}</p>
   <div class="device-filters"><input id="localQuery" type="search" placeholder="Search files" aria-label="Search files" value="${esc(localQuery)}"><select id="localType" aria-label="File format"><option value="all">All formats</option>${formats.map((f) => `<option ${f === localFilter ? 'selected' : ''} value="${esc(f)}">${esc(f.toUpperCase())}</option>`).join('')}</select></div>
   <div class="between"><button class="text" data-do="selectFiles">${selecting ? 'Done' : 'Select files'}</button><button class="text" data-do="refreshFiles">Refresh</button></div>`
       : ''
@@ -363,7 +427,9 @@ function renderDeviceRows() {
   const rows = localMatches(
     local.rows.filter(
       (b) =>
-        (!booksOnly || looksLikeBook(b)) && (localFilter === 'all' || b.format === localFilter),
+        visible(b) &&
+        (!booksOnly || looksLikeBook(b)) &&
+        (localFilter === 'all' || b.format === localFilter),
     ),
     localQuery,
     (b) => b.title + ' ' + b.folder,
@@ -458,8 +524,8 @@ async function refreshDevice(manual = false) {
 }
 
 function library() {
-  const all = books.filter((b) => b.state === 'ready');
-  return `<div class="between"><h1>My library</h1><small>${all.length} saved</small></div><div class="chips">${[
+  const all = books.filter(saved);
+  return `<div class="between"><h1>My library</h1><small>${all.length} saved</small></div><div class="chips media-filters">${[
     ['all', 'All'],
     ['books', 'Ebooks'],
     ['audio', 'Audiobooks'],
@@ -474,15 +540,13 @@ function library() {
 }
 function libraryRows() {
   const rows = localMatches(
-    books.filter(
-      (b) => b.state === 'ready' && (libFilter === 'all' || b.audio === (libFilter === 'audio')),
-    ),
+    books.filter((b) => saved(b) && (libFilter === 'all' || b.audio === (libFilter === 'audio'))),
     libraryQuery,
     (b) => b.title + ' ' + (b.author || ''),
   );
   return rows.length
     ? rows.map(row).join('')
-    : libraryQuery && books.some((b) => b.state === 'ready')
+    : libraryQuery && books.some(saved)
       ? '<p class="hint">No matching books in this selection.</p>'
       : empty(
           BookOpen,
@@ -497,10 +561,11 @@ function empty(i, t, p, label) {
 function transfers() {
   const rows = books.filter(
     (b) =>
+      (visible(b) || b.state === 'working') &&
       (b.state !== 'ready' || b.info !== 'Imported') &&
       (downloadFilter === 'all' || b.audio === (downloadFilter === 'audio')),
   );
-  return `<h1>Downloads</h1><div class="chips" aria-label="Download type">${[
+  return `<h1>Downloads</h1><div class="chips media-filters" aria-label="Download type">${[
     ['all', 'All'],
     ['ebooks', 'Ebooks'],
     ['audio', 'Audiobooks'],
@@ -534,7 +599,7 @@ function transfers() {
 }
 function render() {
   if (current) return;
-  app.innerHTML = `<main>${header()}${tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
+  app.innerHTML = `<main>${header()}${tab === 'explore' ? explore() : tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
   mini();
   if (tab === 'device') bindDevice();
   if ($('libraryQuery'))
@@ -574,6 +639,7 @@ let options = [],
   suggestionTimer;
 const historyKey = () => (audio ? 'recentAudio' : 'recentBooks');
 function recent() {
+  if (!prefs.history) return [];
   try {
     return JSON.parse(storage[historyKey()] || '[]').filter((s) => typeof s === 'string');
   } catch {
@@ -592,6 +658,7 @@ async function showSuggestions() {
   if (!input || document.activeElement !== input) return;
   const typed = input.value.trim(),
     history = recent();
+  if (typed && !prefs.suggestions) return hideSuggestions();
   options = complete(
     typed,
     history,
@@ -652,8 +719,9 @@ const relatedTerms = () => related(effective, allRows, !audio && scope === 'auth
 function searchResults() {
   const count = Object.values(filters).filter(Boolean).length;
   const terms = relatedTerms();
-  const correction =
-    effective !== query
+  const correction = topicName
+    ? `<p class="hint correction">Topic match · <strong>${esc(topicName)}</strong><br><button class="text" data-do="literal">Search exact words instead</button></p>`
+    : effective !== query
       ? `<p class="hint correction">Showing results for <strong>${esc(effective)}</strong><br><button class="text" data-do="literal">Search instead for “${esc(query)}”</button></p>`
       : suggestion
         ? `<button class="text correction" data-do="alternative">Did you mean “${esc(suggestion)}”?</button>`
@@ -701,17 +769,21 @@ function applyFilters(value) {
   results = filterRows(allRows, filters);
   render();
 }
-async function search(str, literal = false) {
-  const id = ++searchId;
+function resetResults(str) {
+  ++searchId;
   query = str.trim();
   if (!query) scope = 'books';
   busy = !!query;
   effective = query;
-  error = suggestion = audioNotice = nextTerms = '';
+  error = topicName = suggestion = audioNotice = nextTerms = '';
   nextPage = 0;
   relatedOpen = loadingMore = false;
   allRows = results = [];
   filters = {};
+}
+async function search(str, literal = false) {
+  resetResults(str);
+  const id = searchId;
   go('discover');
   if (!query) return;
   try {
@@ -719,14 +791,18 @@ async function search(str, literal = false) {
     if (id !== searchId) return;
     const author = !audio && scope === 'author';
     const other = literal ? '' : alternative(query, index, author);
-    const data = await lookup(query, other, (text) =>
-      call('search', { audio, query: text, page: 1, terms: '', all: scope === 'all', author }),
-    );
+    const topic = prefs.semantic && !literal && !author ? await topicFor(query, index) : null;
     if (id !== searchId) return;
+    const run = (text) =>
+      call('search', { audio, query: text, page: 1, terms: '', all: scope === 'all', author });
+    const data = topic ? await topicLookup(query, topic, run) : await lookup(query, other, run);
+    if (id !== searchId) return;
+    topicName = data.topic || '';
     effective = data.effective;
     suggestion = data.suggestion || '';
     try {
-      storage[historyKey()] = JSON.stringify(remember(recent(), effective));
+      if (prefs.history)
+        storage[historyKey()] = JSON.stringify(remember(recent(), topicName ? query : effective));
     } catch {}
     if (audio && data.unavailable?.length)
       audioNotice = 'Some results may be missing. Try again in a moment.';
@@ -776,6 +852,7 @@ async function moreResults() {
 function modal(title, body) {
   sheet.innerHTML = `<div class="between"><h2>${esc(title)}</h2>${btn('close', X, 'Close')}</div>${body}`;
   if (!sheet.open) sheet.showModal();
+  sheet.scrollTop = 0;
 }
 function detail(b) {
   const ok = b.audio || b.canRead;
@@ -801,10 +878,74 @@ function manage(b) {
     }`,
   );
 }
+
+function settings() {
+  const toggle = (key, icon, title, description) =>
+    `<label class="row setting">${ico(icon, 20)}<span class="fill"><strong>${title}</strong><small>${description}</small></span><input role="switch" type="checkbox" data-pref="${key}" aria-label="${title}" ${prefs[key] ? 'checked' : ''}></label>`;
+  modal(
+    'Settings',
+    `<div class="settings">
+ ${toggle('dark', Moon, 'Dark theme', 'Use darker colors throughout BookBuddy.')}
+ ${toggle('audiobooks', Headphones, 'Audiobooks', 'Show audio without changing saved files.')}
+ <h3>Reading</h3>
+ ${toggle('tracking', Target, 'Reading goals', 'Track reading time and pages on this device.')}
+ <div id="goalOptions" ${prefs.tracking ? '' : 'hidden'}>
+ <button class="row" data-do="goal">${ico(BookOpen, 20)}<span class="fill">Daily goal</span><span>${reading.history.goal()} min</span>${ico(ChevronRight, 18)}</button>
+ ${toggle('celebrate', PartyPopper, 'Goal celebration', 'Show a little confetti when you reach your goal.')}
+ </div>
+ ${toggle('personalize', Sparkles, 'Personalize Explore', 'Use reading activity to tailor book picks when reading goals are on.')}
+ <h3>Search</h3>
+ ${toggle('semantic', Sparkles, 'Semantic search', 'Find books by describing a topic, like “building better habits”.')}
+ ${toggle('suggestions', ListFilter, 'Autocomplete', 'Suggest titles and authors as you type.')}
+ ${toggle('history', History, 'Recent searches', 'Save and show search history on this device.')}
+ <button class="row" data-do="about">${ico(Info, 20)}<span class="fill">About BookBuddy</span>${ico(ChevronRight, 18)}</button></div>`,
+  );
+  sheet.scrollTop = 0;
+}
+sheet.addEventListener('change', async (e) => {
+  const input = e.target,
+    key = input.dataset.pref;
+  if (!key) return;
+  const enabled = input.checked;
+  input.disabled = true;
+  try {
+    await call('preference', { id: key, enabled });
+  } catch {
+    input.checked = !enabled;
+    toast('Could not save that setting');
+    return;
+  } finally {
+    input.disabled = false;
+  }
+  prefs[key] = enabled;
+  if (key === 'dark') {
+    palette = enabled ? 3 : 0;
+    storage.removeItem('readerOverride');
+    storage.removeItem('palette');
+  }
+  if (key === 'tracking' && $('goalOptions')) $('goalOptions').hidden = !enabled;
+  if (key === 'audiobooks') {
+    libFilter = downloadFilter = localFilter = 'all';
+    selecting = false;
+    selected.clear();
+    if (audio && !enabled) {
+      audio = false;
+      resetResults('');
+    }
+  }
+  if (key === 'semantic' && !enabled) {
+    releaseModel();
+    if (topicName || busy) resetResults('');
+  }
+  appearance();
+  const draft = $('q')?.value;
+  render();
+  if ($('q') && draft !== undefined) $('q').value = draft;
+});
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.8</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
+    `<p>Android preview · 0.1.9</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
@@ -846,7 +987,7 @@ function style() {
     `html,body{font-family:${family}!important;color:${p['base-content']}!important;background:${p['base-100']}!important;font-size:${size}px!important;line-height:${height}!important} p,li,blockquote,dd{font-family:inherit!important;font-size:1em!important;line-height:${height}!important;text-align:${justify ? 'justify' : 'start'}!important;hyphens:auto;overflow-wrap:break-word}p{margin-block:.42em!important}body *:not(a){color:inherit}img,svg{max-width:100%}a{color:${p.primary}}`,
   );
   storage.font = size;
-  storage.palette = palette;
+  // Explicit reader color choices are saved when the swatch is tapped.
 }
 function progress(pct, label) {
   $('seek').value = pct;
@@ -859,6 +1000,12 @@ function pdf(n) {
   pdfPage = Math.max(0, Math.min(n, current.pages - 1));
   $('pages').innerHTML =
     `<div class="pdf"><img alt="Page ${pdfPage + 1}" src="/book/${current.id}/${pdfPage}"></div>`;
+  const image = $('pages').querySelector('img'),
+    book = current,
+    page = pdfPage;
+  image.onload = () => {
+    if (current === book && image.isConnected) reading.page(book, page);
+  };
   storage[current.id] = pdfPage;
   progress((100 * pdfPage) / Math.max(current.pages - 1, 1), `${pdfPage + 1} / ${current.pages}`);
 }
@@ -867,6 +1014,7 @@ function turn(n) {
   else if (current.pages) pdf(pdfPage + n);
 }
 function closeBook() {
+  reading.history.stop();
   const prior = current;
   if (prior?.preview && !prior.audio) void call('closePreview', { id: prior.id });
   if (view) {
@@ -892,7 +1040,7 @@ async function openBook(b) {
   const fixed = b.format === 'pdf';
   app.innerHTML = `<div id="reader" class="reader"><div class="bar topbar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('find', Search, 'Find in book') + btn('font', Type, 'Appearance')}${b.preview ? btn('savePreview', BookmarkPlus, 'Add to Library') : btn('marks', Bookmark, 'Bookmarks')}${fixed ? '' : btn('contents', List, 'Contents')}</div>
  <div id="pages"><div class="empty"><div class="load"></div></div></div>
- <div class="readingInfo"><span id="chapter"></span><span id="quietPct"></span></div>
+ <div class="readingInfo"><span id="chapter"></span>${reading.timerButton()}<span id="quietPct"></span></div>
  <div class="bar bottomBar">${btn('previous', ChevronLeft, 'Previous page')}<input id="seek" aria-label="Reading position" type="range" min="0" max="100" step=".1"><span id="progress"></span>${btn('forward', ChevronRight, 'Next page')}</div></div>`;
   $('seek').onchange = (e) => {
     const f = Number(e.target.value) / 100;
@@ -930,8 +1078,10 @@ async function openBook(b) {
       const pct = Math.min(100, Math.round((d.fraction || 0) * 100));
       if (d.cfi) storage[b.id] = d.cfi;
       progress(pct, pct + '%');
+      reading.page(b, d.location?.current ?? d.pageItem?.label ?? d.cfi ?? pct);
     });
     v.addEventListener('load', ({ detail: { doc } }) => {
+      doc.addEventListener('pointerdown', reading.history.touch, true);
       doc.addEventListener('click', (e) => {
         if (e.target.closest('a') || doc.getSelection()?.toString()) return;
         const x = e.clientX / $('pages').clientWidth;
@@ -1139,7 +1289,10 @@ window.back = () => {
     $('q').blur();
   } else if (current) closeBook();
   else if (tab === 'discover' && query) search('');
-  else if (tab !== 'discover') go('discover');
+  else if (tab === 'explore' && genre !== -1) {
+    genre = -1;
+    go('explore');
+  } else if (tab !== 'discover') go('discover');
   else call('exit');
 };
 window.imported = async (b) => {
@@ -1183,14 +1336,19 @@ document.addEventListener('click', async (e) => {
       'edition',
       'saveMark',
       'removeMark',
+      'goalPreset',
     ].includes(op)
   )
     sheet.close();
+  if (Object.hasOwn(reading.actions, op)) return reading.actions[op](id);
   switch (op) {
+    case 'settings':
+      settings();
+      break;
     case 'autoPrompt':
       modal(
         'Find books automatically',
-        `<p>Allow file access in Android settings so BookBuddy can find ebooks and audio in shared storage.</p><button class="wide cta" data-do="autoOn">Open Android settings</button>`,
+        `<p>Allow file access in Android settings so BookBuddy can find books in shared storage.</p><button class="wide cta" data-do="autoOn">Open Android settings</button>`,
       );
       break;
     case 'autoOn':
@@ -1274,7 +1432,25 @@ document.addEventListener('click', async (e) => {
       );
       break;
     }
+    case 'genres':
+      modal(
+        'Genres',
+        `<div class="chips">${['All', ...genres].map((name, i) => `<button class="${genre === i - 1 ? 'chosen' : ''}" data-do="genre:${i - 1}">${esc(name)}</button>`).join('')}</div>`,
+      );
+      break;
+    case 'genre':
+      genre = Number(id);
+      go('explore');
+      break;
+    case 'pickBook': {
+      const pick = picks[Number(id)];
+      audio = false;
+      scope = 'books';
+      search(pick.title, true);
+      break;
+    }
     case 'tab':
+      if (id === 'explore') genre = -1;
       go(id);
 
       break;
@@ -1292,7 +1468,7 @@ document.addEventListener('click', async (e) => {
       break;
 
     case 'source':
-      audio = id === 'audio';
+      audio = prefs.audiobooks && id === 'audio';
       search($('q').value);
       break;
     case 'scope':
@@ -1308,10 +1484,6 @@ document.addEventListener('click', async (e) => {
     case 'clear':
       scope = 'books';
       search('');
-      break;
-    case 'quick':
-      if (!audio) scope = 'author';
-      search(id);
       break;
     case 'filter':
       libFilter = id;
@@ -1501,6 +1673,8 @@ document.addEventListener('click', async (e) => {
       break;
     case 'color':
       palette = +id;
+      storage.palette = palette;
+      storage.readerOverride = '1';
       style();
       fonts();
       break;
@@ -1578,14 +1752,22 @@ setInterval(async () => {
       render();
   }
 }, 900);
-call('deviceCached')
-  .then(showDevice)
-  .catch(() => {})
-  .finally(() => {
-    setTimeout(() => refreshDevice(), 1500);
-    setInterval(() => {
-      if (tab === 'device' && !current && !document.hidden && !sheet.open && !selecting)
-        refreshDevice();
-    }, 20000);
-  });
-refresh();
+async function start() {
+  const { preferences, journal } = await call('settings');
+  Object.assign(prefs, preferences);
+  reading.initialize(journal);
+  appearance();
+  if (!storage.readerOverride && prefs.dark) palette = 3;
+  call('deviceCached')
+    .then(showDevice)
+    .catch(() => {})
+    .finally(() => {
+      setTimeout(() => refreshDevice(), 1500);
+      setInterval(() => {
+        if (tab === 'device' && !current && !document.hidden && !sheet.open && !selecting)
+          refreshDevice();
+      }, 20000);
+    });
+  refresh();
+}
+start();

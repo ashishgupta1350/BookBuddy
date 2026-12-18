@@ -5,6 +5,8 @@ import { words } from 'popular-english-words';
 const out = 'src/main/assets/';
 mkdirSync(out, { recursive: true });
 await import('./build-context.mjs');
+await import('./build-subjects.mjs');
+copyFileSync('catalog/vectors.bin', out + 'vectors.bin');
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
 for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);
 // Preserve frequency order for spelling ties. Supplement general English with
@@ -67,6 +69,7 @@ for (const name of [
   'LICENSE-2.0.txt',
   'LanguageTool',
   'SymSpell',
+  'Model2Vec',
 ])
   notices += '\n\n' + name + '\n' + readFileSync('notices/' + name + '.txt', 'utf8');
 writeFileSync(out + 'notices.txt', notices);

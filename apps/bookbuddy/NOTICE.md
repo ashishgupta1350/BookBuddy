@@ -1,4 +1,6 @@
 BookBuddy for Android, modified December 2026. GNU AGPL v3.
+Semantic search includes a locally quantized version of minishlab/potion-base-8M (Model2Vec, MIT), revision bf8b056651a2c21b8d2565580b8569da283cab23. https://huggingface.co/minishlab/potion-base-8M
+Classic titles and subjects are adapted from Project Gutenberg's public catalog metadata. https://www.gutenberg.org/ebooks/offline_catalogs.html
 Based on Readest v0.12.26 (Bilingify LLC and contributors), with a new Android shell, library, catalog, file transfer and playback integration. Includes Readest's foliate-js fork (John Factotum and contributors), theme palettes and audiobook timeline.
 One of the catalog adapters is a Java port of warreth/OpenlibExtended v1.8.2, AGPL v3. The original authors retain their rights.
 https://github.com/readest/readest

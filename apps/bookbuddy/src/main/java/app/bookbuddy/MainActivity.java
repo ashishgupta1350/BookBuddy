@@ -18,6 +18,8 @@ public class MainActivity extends Activity {
 
   static final String ORIGIN = "https://bookbuddy.invalid";
   private WebView view;
+  private android.widget.FrameLayout root;
+  private SharedPreferences settings;
   private DeviceBooks deviceBooks;
   private Uri pendingBook;
   private boolean pageReady;
@@ -30,9 +32,11 @@ public class MainActivity extends Activity {
     deviceBooks = new DeviceBooks(this);
     pendingBook = getIntent().getData();
     view = new WebView(this);
-    android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+    root = new android.widget.FrameLayout(this);
     root.addView(view);
     setContentView(root);
+    settings = getSharedPreferences("settings", MODE_PRIVATE);
+    applyTheme(settings.getBoolean("dark", false));
     root.setOnApplyWindowInsetsListener((v, w) -> {
       v.setPadding(
         w.getSystemWindowInsetLeft(),
@@ -87,6 +91,11 @@ public class MainActivity extends Activity {
               .toString()
               .startsWith(ORIGIN + "/")
           ) try {
+            if (p.equals("/vectors.bin") || p.equals("/subjects.bin")) {
+              return new WebResourceResponse(
+                "application/octet-stream", null, getAssets().open(p.substring(1))
+              );
+            }
             if (p.matches("/[a-z]+\\.(js|html|css|woff2|txt)")) {
               String mime = switch (Catalog.ext(p)) {
                 case "html" -> "text/html";
@@ -178,6 +187,25 @@ public class MainActivity extends Activity {
     view.loadUrl(ORIGIN + "/index.html");
   }
 
+  private void applyTheme(boolean dark) {
+    int color = dark ? 0xff101c1a : 0xfffaf9f4;
+    root.setBackgroundColor(color);
+    view.setBackgroundColor(color);
+    Window window = getWindow();
+    window.setStatusBarColor(color);
+    window.setNavigationBarColor(color);
+    if (Build.VERSION.SDK_INT >= 30 && window.getInsetsController() != null) {
+      int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS |
+        WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+      window.getInsetsController().setSystemBarsAppearance(dark ? 0 : mask, mask);
+    } else {
+      View decor = window.getDecorView();
+      int mask = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+      int flags = decor.getSystemUiVisibility();
+      decor.setSystemUiVisibility(dark ? flags & ~mask : flags | mask);
+    }
+  }
+
   private void notifications() {
     if (
       Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0
@@ -187,6 +215,22 @@ public class MainActivity extends Activity {
   private Object handle(JSONObject r) throws Exception {
     String id = r.optString("id");
     switch (r.getString("op")) {
+      case "settings":
+        return new JSONObject()
+          .put("preferences", new JSONObject(settings.getAll()))
+          .put("journal", new JSONObject(getSharedPreferences("journal", 0).getAll()));
+      case "reading":
+        if (!id.matches("goalMinutes|read:\\d{4}-\\d{2}-\\d{2}"))
+          throw new IOException("Invalid reading date");
+        getSharedPreferences("journal", 0).edit().putString(id, r.getString("value")).apply();
+        break;
+      case "preference":
+        if (!Set.of("dark", "semantic", "audiobooks", "history", "suggestions", "tracking", "celebrate", "personalize").contains(id))
+          throw new IOException("Unknown setting");
+        boolean enabled = r.getBoolean("enabled");
+        settings.edit().putBoolean(id, enabled).apply();
+        if (id.equals("dark")) applyTheme(enabled);
+        break;
       case "search":
         JSONObject batch = r.getBoolean("audio")
           ? AudioSearch.run(r.getString("query"), asset("gutenberg.tsv"), asset("open-audio.tsv"))

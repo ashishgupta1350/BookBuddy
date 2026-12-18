@@ -1,0 +1,96 @@
+Atomic Habits|Clear|building better habits forming healthy daily routines|making small changes that stick breaking bad habits consistency
+The Power of Habit|Duhigg|science of habit loops cues rewards changing behavior
+Deep Work|Newport|staying focused avoiding distractions concentration|improving productivity without interruptions
+Digital Minimalism|Newport|reducing screen time social media phone addiction
+Getting Things Done|Allen|organizing tasks managing projects productivity systems
+The 7 Habits of Highly Effective People|Covey|personal leadership effectiveness proactive priorities
+Essentialism|McKeown|prioritizing what matters saying no doing less
+Four Thousand Weeks|Burkeman|time management accepting limits mortality
+Mindset|Dweck|growth mindset learning from failure developing abilities
+Grit|Duckworth|perseverance passion persistence long term goals
+Peak|Ericsson|improving skills deliberate practice mastering expertise
+Why We Sleep|Walker|sleep science dreams better sleep insomnia
+Breath|Nestor|breathing techniques health nasal breathing
+Outlive|Attia|longevity aging health preventing disease living longer
+Spark|Ratey|exercise brain physical fitness mental health
+The Body Keeps the Score|Kolk|healing trauma body traumatic stress recovery
+Feeling Good|Burns|overcoming depression negative thoughts cognitive therapy
+The Happiness Trap|Harris|managing anxiety difficult emotions acceptance therapy
+How to Stop Worrying and Start Living|Carnegie|dealing with stress anxiety worrying overthinking
+The Power of Now|Tolle|mindfulness living in the present moment
+Wherever You Go There You Are|Zinn|learning mindfulness meditation beginners
+Man's Search for Meaning|Frankl|finding purpose meaning suffering surviving concentration camps
+Meditations|Aurelius|stoic philosophy ancient wisdom self control
+The Daily Stoic|Holiday|daily stoicism practical philosophy
+The Art of Happiness|Lama|happiness compassion buddhist wisdom
+Quiet|Cain|introversion introverts in an extroverted world
+Daring Greatly|Brown|vulnerability courage shame accepting imperfections
+How to Win Friends and Influence People|Carnegie|making friends improving social skills talking to people
+Never Split the Difference|Voss|negotiating deals negotiation tactics hostage negotiator
+Nonviolent Communication|Rosenberg|conflict resolution empathetic communication listening
+Attached|Levine|attachment styles romantic relationships dating
+The Seven Principles for Making Marriage Work|Gottman|strengthening marriage couples relationship conflict
+The Whole Brain Child|Siegel|parenting emotional development children brain
+How to Talk So Kids Will Listen|Faber|communicating with children parenting kids
+The Psychology of Money|Housel|behavioral finance emotions financial decisions money mindset|managing personal finances saving money
+Rich Dad Poor Dad|Kiyosaki|building wealth financial literacy assets passive income
+The Intelligent Investor|Graham|stock market value investing for beginners
+The Little Book of Common Sense Investing|Bogle|low cost index funds passive investing
+Let's Talk Money|Halan|financial planning India savings investing
+I Will Teach You to Be Rich|Sethi|personal finance budgeting paying off debt automating savings
+Thinking Fast and Slow|Kahneman|cognitive biases psychology decision making intuition
+Predictably Irrational|Ariely|irrational choices behavioral economics
+Influence|Cialdini|science of persuasion social psychology
+The Mom Test|Fitzpatrick|talking to customers validating business ideas customer interviews
+The Lean Startup|Ries|starting a company testing startup ideas building products
+Zero to One|Thiel|entrepreneurship innovation creating new businesses
+Good to Great|Collins|business management company leadership
+The Hard Thing About Hard Things|Horowitz|running a startup difficult leadership decisions
+Start With Why|Sinek|inspiring leadership purpose motivation teams
+Power and Prediction|Agrawal|artificial intelligence economics transforming business decisions
+The Alignment Problem|Christian|machine learning ethics bias AI safety
+The Pragmatic Programmer|Hunt|software craftsmanship programming best practices
+Clean Code|Martin|writing readable maintainable code software engineering
+Designing Data Intensive Applications|Kleppmann|distributed systems databases scalable architecture
+A Brief History of Time|Hawking|black holes cosmology space origins universe
+Cosmos|Sagan|astronomy planets stars exploring space
+The Selfish Gene|Dawkins|evolution genes natural selection biology
+Sapiens|Harari|human history origins civilization evolution humanity
+Guns Germs and Steel|Diamond|geography inequality civilizations global history
+The Silk Roads|Frankopan|world history trade routes east west Asia
+Educated|Westover|memoir escaping survivalist family education
+When Breath Becomes Air|Kalanithi|doctor facing death cancer memoir
+Born a Crime|Noah|growing up apartheid South Africa memoir
+The Diary of a Young Girl|Frank|jewish girl hiding holocaust diary
+The Kite Runner|Hosseini|childhood friendship betrayal redemption Afghanistan Kabul
+A Thousand Splendid Suns|Hosseini|women friendship survival war Afghanistan Taliban
+The Stationery Shop|Kamali|lost love bookstore political unrest Tehran Iran
+The Midnight Library|Haig|exploring alternate lives regrets parallel possibilities
+The Book Thief|Zusak|girl stealing books Nazi Germany narrated death
+The Alchemist|Coelho|shepherd searching treasure following dreams
+The Hobbit|Tolkien|fantasy adventure dwarves dragon treasure
+The Lord of the Rings|Tolkien|epic fantasy destroying a powerful ring
+Harry Potter|Rowling|young wizard magical boarding school witchcraft
+Dune|Herbert|desert planet spice politics science fiction
+The Martian|Weir|astronaut stranded alone surviving Mars|survival in space science fiction
+Project Hail Mary|Weir|lone astronaut alien friendship saving humanity space
+1984|Orwell|totalitarian government surveillance dystopian society
+Animal Farm|Orwell|satire farm animals revolution dictatorship
+The Handmaid's Tale|Atwood|women reproductive control dystopian theocracy
+The Hunger Games|Collins|teenagers forced to fight survival televised competition
+Murder on the Orient Express|Christie|detective solving murder mystery train
+And Then There Were None|Christie|murder mystery strangers trapped island
+The Silent Patient|Michaelides|psychological thriller silent woman therapist murder
+The Da Vinci Code|Brown|art secret codes conspiracy religious mystery
+The Adventures of Sherlock Holmes|Doyle|London detective solving crimes deduction mysteries
+The Great Gatsby|Fitzgerald|wealth parties American dream jazz age
+Pride and Prejudice|Austen|regency romance marriage social class misunderstandings
+Jane Eyre|Brontë|orphan governess gothic romance mysterious employer
+Frankenstein|Shelley|scientist creating monster consequences experiments
+Moby Dick|Melville|obsessed captain hunting white whale revenge
+The Time Machine|Wells|time travel distant future human evolution
+The War of the Worlds|Wells|alien invasion Martians England
+Twenty Thousand Leagues Under the Sea|Verne|submarine underwater exploration ocean adventure
+Treasure Island|Stevenson|pirates buried treasure map sea adventure
+The Little Prince|Exupéry|child visiting planets friendship loneliness
+The Secret Garden|Burnett|orphan girl hidden garden friendship healing

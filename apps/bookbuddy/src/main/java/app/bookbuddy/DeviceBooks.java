@@ -399,6 +399,8 @@ final class DeviceBooks {
     String fmt = name == null ? "" : format(name);
     if (fmt.isEmpty()) throw new IOException("This file type is unsupported");
     boolean audio = Catalog.AUDIO.contains(fmt);
+    if (audio && !context.getSharedPreferences("settings", 0).getBoolean("audiobooks", true))
+      throw new IOException("Turn on Audiobooks in Settings to open audio files");
     JSONObject row = Catalog.item(
       preview ? "preview:" + key : key,
       audio,
