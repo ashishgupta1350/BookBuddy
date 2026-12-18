@@ -1,0 +1,692 @@
+import {
+  BookOpen,
+  LibraryBig,
+  Compass,
+  ArrowDownToLine,
+  Headphones,
+  Plus,
+  Info,
+  Search,
+  ArrowRight,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  List,
+  Play,
+  Pause,
+  SkipBack,
+  SkipForward,
+  RotateCcw,
+  RotateCw,
+  MoreHorizontal,
+  Check,
+  Trash2,
+  Download,
+  Type,
+  Minus,
+  StopCircle,
+  ZoomIn,
+  Mountain,
+  Feather,
+  Sun,
+  Star,
+  Flower2,
+} from 'lucide';
+import '../../../packages/foliate-js/view.js';
+import { DocumentLoader } from '../../readest-app/src/libs/document.ts';
+import { themes } from '../../readest-app/src/styles/themes.ts';
+import { AudiobookTimeline } from '../../readest-app/src/services/audiobook/AudiobookTimeline.ts';
+import { formatDuration } from '../../readest-app/src/utils/duration.ts';
+
+const $ = (id) => document.getElementById(id),
+  app = $('app'),
+  sheet = $('sheet');
+const esc = (s) =>
+  String(s ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+const ico = (icon, n = 21) =>
+  `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon
+    .map(
+      ([tag, attrs]) =>
+        `<${tag} ${Object.entries(attrs)
+          .map(([k, v]) => `${k}="${v}"`)
+          .join(' ')}/>`,
+    )
+    .join('')}</svg>`;
+const btn = (op, i, name, cls = 'round', size = 21) =>
+  `<button class="${cls}" aria-label="${name}" data-do="${op}">${ico(i, size)}</button>`;
+const pending = new Map();
+let token = 0;
+androidBridge.onmessage = (e) => {
+  const m = JSON.parse(e.data),
+    pair = pending.get(m.token);
+  if (!pair) return;
+  pending.delete(m.token);
+  m.error ? pair.reject(Error(m.error)) : pair.resolve(m.data);
+};
+function call(op, data = {}) {
+  return new Promise((resolve, reject) => {
+    pending.set(++token, { resolve, reject });
+    androidBridge.postMessage(JSON.stringify({ op, token, ...data }));
+  });
+}
+let timeout;
+function toast(msg) {
+  clearTimeout(timeout);
+  $('toast').textContent = msg;
+  timeout = setTimeout(() => ($('toast').textContent = ''), 3900);
+}
+window.onunhandledrejection = (e) => toast(e.reason?.message || 'Please try again');
+let tab = 'discover',
+  audio = false,
+  query = '',
+  results = [],
+  page = 1,
+  searchId = 0,
+  busy = false,
+  error = '',
+  books = [],
+  current = null,
+  playing = {},
+  libFilter = 'all',
+  position = 0;
+const storage = localStorage;
+const brand = `<div class="word"><svg width="32" height="32" viewBox="0 0 32 32"><rect rx="10" width="32" height="32" fill="#12584a"/><path fill="#fff8e8" d="M5 9Q10 8 15 11V25Q10 22 5 23ZM17 11Q22 8 27 9V23Q22 22 17 25Z"/><path fill="#ef945e" d="M20 7H24V16L22 14L20 16Z"/></svg>BookBuddy</div>`;
+const header = () =>
+  `<header>${brand}<div class="line">${btn('about', Info, 'About', 'round flat tiny')}${btn('import', Plus, 'Import from device')}</div></header>`;
+const nav = () =>
+  `<div id="mini"></div><nav>${[
+    ['discover', 'Discover', Compass],
+    ['library', 'Library', LibraryBig],
+    ['transfers', 'Downloads', ArrowDownToLine],
+  ]
+    .map(
+      ([t, name, i]) =>
+        `<button data-do="tab:${t}" class="${t === tab ? 'chosen' : ''}"><span>${ico(i, 22)}</span>${name}</button>`,
+    )
+    .join('')}</nav>`;
+const landscape = `<svg viewBox="0 0 340 188" aria-hidden="true">
+<defs><linearGradient id="mist"><stop stop-color="#103f38" offset="30%"/><stop stop-color="#103f38" stop-opacity="0" offset="85%"/></linearGradient></defs>
+<path fill="#246055" d="M0 0H340V188H0z"/><circle cx="273" cy="64" r="34" fill="#ffbc78"/>
+<path fill="#efac69" d="M216 95L264 60L272 65L297 46L340 74V167H210Z"/>
+<path fill="#91ac8d" d="M115 126L214 66L238 81L266 97L321 58L340 50V188H115Z"/>
+<path fill="#518978" d="M56 167L195 87L255 112L309 82L340 88V188H56Z"/>
+<path fill="#9ecbb0" d="M0 130H340V188H0Z"/><path fill="#ffe0a5" d="M254 132H287L267 136L284 139H249L266 135Z M260 142H280L245 146Z"/>
+<path fill="#215c4e" d="M20 82L185 102L266 131H0Z M340 98Q297 132 272 132H340Z"/>
+<path fill="#092f2c" d="M0 146L97 128Q227 187 340 118V188H0Z"/>
+${[
+  [306, 148, 50],
+  [321, 146, 83],
+  [337, 150, 49],
+  [288, 159, 43],
+  [271, 167, 32],
+  [223, 178, 30],
+  [255, 170, 26],
+  [192, 166, 48],
+  [211, 176, 62],
+]
+  .map(
+    ([x, y, h]) =>
+      `<path fill="#092f2c" transform="translate(${x} ${y}) scale(${h / 60})" d="M0 -60L-7 -34L-3 -37L-10 -20L-5 -23L-14 -5L-2 -8V5H2V-8L14 -5L5 -23L10 -20L3 -37L7 -34Z"/>`,
+  )
+  .join('')}
+<path fill="url(#mist)" d="M0 0H340V188H0Z"/><path d="M217 36q6 -2 10 4q1 -7 9 -9m-5 -10q5 0 7 4q2 -5 7 -6" stroke="#103f38" stroke-width="2" fill="none"/></svg>`;
+// Cache small covers extracted on device. Leave room for reading positions.
+async function cacheCover(book, id) {
+  try {
+    if (storage[id + 'cover'] || !book.getCover) return;
+    const blob = await book.getCover();
+    if (!blob || blob.size > 8000000) return;
+    const image = await createImageBitmap(blob, { resizeWidth: 148 });
+    const canvas = document.createElement('canvas');
+    canvas.width = 148;
+    canvas.height = 212;
+    canvas.getContext('2d').drawImage(image, 0, 0, 148, 212);
+    image.close();
+    const thumb = canvas.toDataURL('image/jpeg', 0.78);
+    if (thumb.length < 40000 && Object.keys(storage).filter((k) => k.endsWith('cover')).length < 80)
+      storage[id + 'cover'] = thumb;
+  } catch {
+    /* No usable cover, keep the generated one. */
+  }
+}
+function cover(row, big = false) {
+  const thumb = storage[row.id + 'cover'];
+  if (thumb?.startsWith('data:image/jpeg;base64,'))
+    return '<img alt="" class="cover" style="padding:0" src="' + esc(thumb) + '">';
+  const n = [...row.title].reduce((a, b) => a + b.charCodeAt(0), 0) % 6;
+  return `<div class="cover ${big ? 'big' : ''}" style="background:${['#204e54', '#925336', '#835267', '#34557c', '#506345', '#604b37'][n]}"><span class="crop">${esc(row.title)}</span>${ico(row.audio ? Headphones : [Mountain, Sun, Feather, Star, Flower2, BookOpen][n], 22)}</div>`;
+}
+const record = (id) => books.find((b) => b.id === id);
+function row(r) {
+  const b = record(r.id),
+    ready = b?.state === 'ready',
+    inShelf = tab === 'library',
+    op = ready ? 'open' : b ? 'manage' : 'detail';
+  const pct = Number(storage[r.id + 'pct'] || 0);
+  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
+ <small><span class="mark">${esc(r.format.toUpperCase())}</span> ${esc(inShelf && pct ? pct + '% complete' : r.info)}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+}
+function discover() {
+  const suggestions = audio
+    ? ['Pride and Prejudice', 'Frankenstein', 'Sherlock Holmes']
+    : ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
+  const src = audio ? 'AudioBookBay' : 'LibGen';
+  return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
+ <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
+ <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search ${src}" name="query" required maxlength="160" placeholder="Search ${src}" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
+ ${
+   !query
+     ? `<p class="hint">Search ${src} by title or author.</p><section><h2>${audio ? 'Try a classic' : 'Explore by author'}</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
+ ${
+   books.some((b) => b.state === 'ready')
+     ? `<section><div class="between"><h2>Recently added</h2><button class="text" data-do="tab:library">See all</button></div>${books
+         .filter((b) => b.state === 'ready')
+         .slice(0, 2)
+         .map(row)
+         .join('')}</section>`
+     : `<section><button class="row" data-do="import">${ico(Plus)}<div class="fill"><h3>Open a local file</h3><small>EPUB, PDF, MP3, M4B and more</small></div>${ico(ChevronRight)}</button></section>`
+ }`
+     : `<section><div class="between"><h2>${src}</h2><button class="text" data-do="clear">Clear ${ico(X, 16)}</button></div>
+ ${
+   busy
+     ? '<div class="empty"><div class="load"></div><p>Searching the catalog…</p></div>'
+     : error
+       ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
+       : `<small>${results.length} results · Page ${page}</small>${results.length ? results.map(row).join('') : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
+ <div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${results.length ? '' : 'disabled'}>Next</button></div>`
+ }</section>`
+ }`;
+}
+function library() {
+  const all = books.filter((b) => b.state === 'ready'),
+    rows = all.filter((b) => libFilter === 'all' || b.audio === (libFilter === 'audio'));
+  return `<div class="between"><h1>My library</h1><small>${all.length} saved</small></div><div class="chips">${[
+    ['all', 'All'],
+    ['books', 'Ebooks'],
+    ['audio', 'Audiobooks'],
+  ]
+    .map(
+      ([k, t]) =>
+        `<button data-do="filter:${k}" class="${libFilter === k ? 'chosen' : ''}">${t}</button>`,
+    )
+    .join(
+      '',
+    )}</div>${rows.length ? rows.map(row).join('') : empty(BookOpen, 'Your shelf is waiting', 'Books you download or import will appear here for offline use.', 'Find a book')}`;
+}
+function empty(i, t, p, label) {
+  return `<div class="empty">${ico(i, 36)}<h2>${t}</h2><p>${p}</p><button class="cta" data-do="tab:discover">${label} ${ico(ArrowRight, 17)}</button></div>`;
+}
+function transfers() {
+  const rows = books.filter((b) => b.state !== 'ready' || b.info !== 'Imported');
+  return `<h1>Downloads</h1>${
+    rows.length
+      ? rows
+          .map(
+            (
+              b,
+            ) => `<div class="row"><div class="fill"><button class="row" style="border:none;padding:0" data-do="manage:${b.id}">${cover(b)}<div class="fill"><h3>${esc(b.title)}</h3><small>${esc(b.detail)}</small></div>${ico(MoreHorizontal)}</button>
+ ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.audio ? 'Torrent' : 'LibGen'}</small>
+ ${b.state === 'working' ? '<button class="text" data-do="pause">Pause</button>' : b.state === 'ready' ? `<button class="text" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'} ${ico(ArrowRight, 16)}</button>` : `<button class="text" data-do="detail:${b.id}">${b.state === 'error' ? 'Retry' : b.audio ? 'Resume' : 'Restart'}</button>`}</div></div></div>`,
+          )
+          .join('')
+      : empty(
+          Download,
+          'No downloads yet',
+          'Track progress here while your books are being saved.',
+          'Explore books',
+        )
+  }`;
+}
+function render() {
+  if (current) return;
+  app.innerHTML = `<main>${header()}${tab === 'library' ? library() : tab === 'transfers' ? transfers() : discover()}</main>${nav()}`;
+  mini();
+  if ($('search'))
+    $('search').onsubmit = (e) => {
+      e.preventDefault();
+      search($('q').value);
+    };
+}
+function mini() {
+  if (!$('mini')) return;
+  app.classList.toggle('listening', !!playing.id);
+  let b = record(playing.id);
+  $('mini').innerHTML = b
+    ? `<div class="mini"><button class="fill" data-do="open:${b.id}">${ico(Headphones)}<strong>${esc(b.title)}</strong></button>${btn('toggle', playing.playing ? Pause : Play, 'Play or pause', 'flat')}${btn('stop', X, 'Stop audio', 'flat')}</div>`
+    : '';
+}
+async function refresh() {
+  books = (await call('list')).sort((a, b) => b.date - a.date);
+  render();
+}
+function go(t) {
+  tab = t;
+  render();
+  scrollTo(0, 0);
+}
+async function search(str, p = 1) {
+  const id = ++searchId;
+  query = str.trim();
+  page = p;
+  error = '';
+  results = [];
+  busy = !!query;
+  go('discover');
+  if (!query) return;
+  try {
+    const a = await call('search', { audio, query, page });
+    if (id === searchId) results = a;
+  } catch (e) {
+    if (id === searchId) error = e.message;
+  }
+  if (id === searchId) {
+    busy = false;
+    render();
+  }
+}
+function modal(title, body) {
+  sheet.innerHTML = `<div class="between"><h2>${esc(title)}</h2>${btn('close', X, 'Close')}</div>${body}`;
+  if (!sheet.open) sheet.showModal();
+}
+function detail(b) {
+  const ok = b.audio || b.canRead;
+  modal(
+    b.title,
+    `<p>${esc(b.author)}<br>${esc(b.format.toUpperCase())} · ${esc(b.info)}</p>
+ ${
+   ok
+     ? `<p>${b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
+ <p class="hint">Only download ${b.audio ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.audio ? 'Start torrent' : 'Download ebook'}</button>`
+     : '<p>Choose a different edition. This format isn’t supported by the reader yet.</p>'
+ }`,
+  );
+}
+function manage(b) {
+  modal(
+    b.title,
+    `<p>${esc(b.detail)}</p>${
+      b.state === 'working'
+        ? '<button class="cta wide" data-do="pause">Pause download</button>'
+        : `${b.state === 'ready' ? `<button class="wide cta" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'}</button>` : `<button class="wide cta" data-do="detail:${b.id}">Try again</button>`}
+ <button class="row red" data-do="confirm:${b.id}">${ico(Trash2, 18)} Remove from device</button>`
+    }`,
+  );
+}
+async function about() {
+  modal(
+    'BookBuddy',
+    `<p>Android preview · 0.1.0</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+  );
+}
+
+let view,
+  contents = [],
+  size = +(storage.font || 19),
+  palette = +(storage.palette || 0),
+  pdfPage = 0,
+  timeline,
+  dragging = false;
+const palettes = [
+  themes[0].colors.light,
+  themes[2].colors.light,
+  themes[3].colors.light,
+  themes[0].colors.dark,
+];
+function style() {
+  const el = $('reader'),
+    p = palettes[palette];
+  el.style.setProperty('--bg', p['base-100']);
+  el.style.setProperty('--fg', p['base-content']);
+  view?.renderer?.setStyles?.(
+    `html,body{font-family:serif!important;color:${p['base-content']}!important;background:${p['base-100']}!important;font-size:${size}px!important} p,li,blockquote{line-height:1.65!important;text-align:left!important}img,svg{max-width:100%}a{color:${p.primary}}`,
+  );
+  storage.font = size;
+  storage.palette = palette;
+}
+function progress(pct, label) {
+  $('seek').value = pct;
+  $('progress').textContent = label;
+  storage[current.id + 'pct'] = Math.round(pct);
+}
+function pdf(n) {
+  pdfPage = Math.max(0, Math.min(n, current.pages - 1));
+  $('pages').innerHTML =
+    `<div class="pdf"><img alt="Page ${pdfPage + 1}" src="/book/${current.id}/${pdfPage}"></div>`;
+  storage[current.id] = pdfPage;
+  progress((100 * pdfPage) / Math.max(current.pages - 1, 1), `${pdfPage + 1} / ${current.pages}`);
+}
+function turn(n) {
+  if (view?.renderer) n > 0 ? view.next() : view.prev();
+  else if (current.pages) pdf(pdfPage + n);
+}
+function closeBook() {
+  if (view) {
+    view.close();
+    view.book?.destroy?.();
+    view = null;
+  }
+  current = null;
+  contents = [];
+  render();
+  scrollTo(0, position);
+}
+async function openBook(b) {
+  position = scrollY;
+  current = b;
+  scrollTo(0, 0);
+  if (b.audio) {
+    await player(b);
+    return;
+  }
+  const fixed = b.format === 'pdf';
+  app.innerHTML = `<div id="reader" class="reader"><div class="bar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('font', Type, 'Appearance') + btn('contents', List, 'Contents')}</div>
+ <div id="pages"><div class="empty"><div class="load"></div></div></div>
+ <div class="bar">${btn('previous', ChevronLeft, 'Previous page')}<input id="seek" aria-label="Reading position" type="range" min="0" max="100" step=".1"><span id="progress"></span>${btn('forward', ChevronRight, 'Next page')}</div></div>`;
+  $('seek').onchange = (e) => {
+    const f = Number(e.target.value) / 100;
+    fixed ? pdf(Math.round(f * (b.pages - 1))) : view?.goToFraction(f);
+  };
+  if (fixed) {
+    pdf(Number(storage[b.id] || 0));
+    return;
+  }
+  try {
+    const data = await fetch('/book/' + b.id);
+    if (!data.ok) throw Error('File unavailable');
+    const file = new File([await data.blob()], 'book.' + b.format);
+    if (current !== b) return;
+    const v = document.createElement('foliate-view');
+    view = v;
+    $('pages').replaceChildren(v);
+    v.addEventListener('external-link', (e) => e.preventDefault());
+    v.addEventListener('relocate', ({ detail: d }) => {
+      if (current !== b) return;
+      const pct = Math.min(100, Math.round((d.fraction || 0) * 100));
+      if (d.cfi) storage[b.id] = d.cfi;
+      progress(pct, pct + '%');
+    });
+    v.addEventListener('load', ({ detail: { doc } }) => {
+      doc.addEventListener('click', (e) => {
+        if (e.target.closest('a') || doc.getSelection()?.toString()) return;
+        const x = e.clientX / doc.defaultView.innerWidth;
+        if (x < 0.25 || x > 0.75) turn(x < 0.25 ? -1 : 1);
+      });
+    });
+    const { book } = await new DocumentLoader(file).open();
+    if (!book) throw Error('Unrecognized book');
+    await v.open(book);
+    void cacheCover(book, b.id);
+    if (current !== b) {
+      v.close();
+      return;
+    }
+    function flatten(arr) {
+      for (const c of arr || []) {
+        if (c.href) contents.push(c);
+        flatten(c.subitems);
+      }
+    }
+    flatten(v.book.toc);
+    for (const [k, val] of Object.entries({
+      'margin-left': '20px',
+      'margin-right': '20px',
+      'margin-top': '12px',
+      'margin-bottom': '12px',
+      'max-column-count': '1',
+    }))
+      v.renderer.setAttribute(k, val);
+    style();
+    await v.init({ lastLocation: storage[b.id], showTextStart: true });
+  } catch (e) {
+    console.error(String(e));
+    if (current === b) {
+      closeBook();
+      toast('Cannot open this edition. Try a different file.');
+    }
+  }
+}
+function fonts() {
+  modal(
+    'Reading style',
+    `<div class="row between">${btn('size:down', Minus, 'Smaller text')}<strong>${size} px</strong>${btn('size:up', Plus, 'Larger text')}</div><div class="line" style="margin-top:16px">${palettes.map((p, i) => `<button class="round" data-do="color:${i}" style="background:${p['base-100']};color:${p['base-content']};border:1px solid #aaa">${i === palette ? ico(Check) : 'Aa'}</button>`).join('')}</div>`,
+  );
+}
+const stamp = (s) => {
+  const secs = Math.max(0, Math.floor(s || 0)),
+    hours = Math.floor(secs / 3600),
+    pad = (n) => String(n).padStart(2, '0');
+  return (hours ? hours + ':' : '') + pad(Math.floor(secs / 60) % 60) + ':' + pad(secs % 60);
+};
+const send = (action, opts = {}) => call('audio', { id: current?.id || playing.id, action, ...opts });
+function seek(sec) {
+  const { trackIndex, offset } = timeline.locate(sec);
+  return send('seek', { track: trackIndex, ms: Math.floor(offset * 1000) });
+}
+function renderAudio() {
+  if (!$('transport')) return;
+  const s = playing.id === current.id ? playing : { track: 0, ms: 0, speed: 1 };
+  const elapsed = timeline.toGlobal(s.track, s.ms / 1000);
+  if (!dragging) $('tracktime').value = elapsed;
+  $('elapsed').textContent = stamp(elapsed);
+  $('playIcon').innerHTML = ico(s.playing ? Pause : Play, 33);
+  $('rate').textContent = (s.speed || 1) + '×';
+  $('filename').textContent =
+    current.files.length > 1
+      ? `Track ${s.track + 1} of ${current.files.length}`
+      : current.format.toUpperCase();
+  if (timeline.duration && s.playing)
+    storage[current.id + 'pct'] = Math.round((100 * elapsed) / timeline.duration);
+}
+async function player(b) {
+  let offset = 0;
+  timeline = new AudiobookTimeline(
+    b.times.map((duration) => {
+      const startOffset = offset;
+      offset += duration;
+      return { duration, startOffset };
+    }),
+    [],
+  );
+  const duration = formatDuration(Math.round(timeline.duration / 60), (key, v) =>
+    key.replace(/{{(\w+)}}/g, (_, s) => v[s]),
+  );
+  app.innerHTML = `<div class="player"><div class="bar">${btn('back', ChevronLeft, 'Hide player', 'round flat')}<strong>Now playing</strong>${btn('tracks', List, 'Tracks', 'round flat')}</div>
+ ${cover(b, true)}<div><h2 class="lead crop">${esc(b.title)}</h2><p class="crop">${esc(b.author)}</p></div>
+ <div><small id="filename"></small><input aria-label="Listening position" id="tracktime" type="range" min="0" max="${timeline.duration}" step="0.1"><div class="between"><small id="elapsed"></small><small>${stamp(timeline.duration)}</small></div></div>
+ <div class="line transport" id="transport">${btn('skip:-1', SkipBack, 'Previous track', 'flat')}<button data-do="jump:-15">${ico(RotateCcw, 17)}15</button><button class="play" aria-label="Play or pause" id="playIcon" data-do="toggle"></button><button data-do="jump:30">30${ico(RotateCw, 17)}</button>${btn('skip:1', SkipForward, 'Next track', 'flat')}</div>
+ <div class="between"><button class="round" id="rate" data-do="speed"></button><small>${duration} · Offline</small>${btn('stop', StopCircle, 'Stop playback')}</div></div>`;
+  $('tracktime').oninput = () => (dragging = true);
+  $('tracktime').onchange = (e) => {
+    dragging = false;
+    seek(+e.target.value);
+  };
+  renderAudio();
+  if (playing.id !== b.id) await send('toggle');
+}
+window.back = () => {
+  if (sheet.open) sheet.close();
+  else if (current) closeBook();
+  else if (tab === 'discover' && query) search('');
+  else if (tab !== 'discover') go('discover');
+  else call('exit');
+};
+window.imported = (msg) => {
+  libFilter = 'all';
+  tab = 'library';
+  refresh();
+  toast(msg);
+};
+document.addEventListener('click', async (e) => {
+  const target = e.target.closest('[data-do]');
+  if (!target) return;
+  const [op, id] = target.dataset.do.split(':'),
+    b = record(id) || results.find((r) => r.id === id);
+  if (!['size', 'color'].includes(op)) sheet.close();
+  switch (op) {
+    case 'tab':
+      go(id);
+      break;
+    case 'about':
+      about();
+      break;
+    case 'notice':
+      modal(
+        id === 'license' ? 'License' : 'Credits',
+        '<pre>' + esc(await (await fetch('/' + id + '.txt')).text()) + '</pre>',
+      );
+      break;
+    case 'import':
+      await call('pick');
+      break;
+    case 'focus':
+      $('q').focus();
+      break;
+    case 'source':
+      audio = id === 'audio';
+      search($('q').value);
+      break;
+    case 'clear':
+      search('');
+      break;
+    case 'quick':
+      search(id);
+      break;
+    case 'filter':
+      libFilter = id;
+      render();
+      break;
+    case 'next':
+    case 'prev':
+    case 'retry':
+      search(query, page + (op === 'next' ? 1 : op === 'prev' ? -1 : 0));
+      break;
+    case 'detail':
+      detail(b);
+      break;
+    case 'manage':
+      manage(b);
+      break;
+    case 'confirm':
+      modal(
+        'Remove book?',
+        `<p>This will delete the local copy of ${esc(b.title)} from BookBuddy.</p><button data-do="delete:${id}" class="wide cta">Remove</button>`,
+      );
+      break;
+    case 'delete':
+      await call('delete', { id });
+      delete storage[id];
+      delete storage[id + 'pct'];
+      delete storage[id + 'cover'];
+      await refresh();
+      break;
+    case 'download':
+      await call('download', { id });
+      tab = 'transfers';
+      await refresh();
+      scrollTo(0, 0);
+      break;
+    case 'pause':
+      await call('pause');
+      toast('Pausing download…');
+      break;
+    case 'open':
+      await openBook(b);
+      break;
+    case 'back':
+      window.back();
+      break;
+    case 'previous':
+      turn(-1);
+      break;
+    case 'forward':
+      turn(1);
+      break;
+    case 'zoom':
+      document.querySelector('.pdf').classList.toggle('zoom');
+      break;
+    case 'font':
+      fonts();
+      break;
+    case 'size':
+      size = Math.max(13, Math.min(36, size + (id === 'up' ? 1 : -1)));
+      style();
+      fonts();
+      break;
+    case 'color':
+      palette = +id;
+      style();
+      fonts();
+      break;
+    case 'contents':
+      modal(
+        'Contents',
+        contents.length
+          ? contents
+              .map((c, i) => `<button class="row" data-do="toc:${i}">${esc(c.label)}</button>`)
+              .join('')
+          : '<p>No table of contents in this edition.</p>',
+      );
+      break;
+    case 'toc':
+      view.goTo(contents[id].href);
+      break;
+    case 'tracks':
+      modal(
+        'Tracks',
+        current.files
+          .map(
+            (f, i) =>
+              `<button class="row" data-do="track:${i}">${i + 1}. ${esc(f.split('/').pop())}</button>`,
+          )
+          .join(''),
+      );
+      break;
+    case 'jump':
+      await seek(timeline.toGlobal(playing.track, playing.ms / 1000) + Number(id));
+      break;
+    case 'skip':
+      await send('seek', {
+        track: Math.min(current.files.length - 1, Math.max(0, (playing.track || 0) + Number(id))),
+        ms: 0,
+      });
+      break;
+    case 'track':
+      await send('seek', { track: +id, ms: 0 });
+      break;
+    case 'toggle':
+      await send('toggle');
+      break;
+    case 'stop':
+      await send('stop');
+      if (current) closeBook();
+      break;
+    case 'speed':
+      modal(
+        'Playback speed',
+        [0.75, 1, 1.25, 1.5, 1.75, 2]
+          .map((v) => `<button class="row" data-do="rate:${v}">${v}×</button>`)
+          .join(''),
+      );
+      break;
+    case 'rate':
+      await send('speed', { speed: +id });
+      break;
+  }
+});
+setInterval(async () => {
+  const previous = playing;
+  playing = await call('status');
+  if (previous.id !== playing.id || previous.playing !== playing.playing) mini();
+  if (current?.audio) renderAudio();
+  if (books.some((b) => b.state === 'working')) {
+    const updated = await call('list');
+    books = updated.sort((a, b) => b.date - a.date);
+    if (tab === 'transfers' || (!books.some((b) => b.state === 'working') && tab === 'library'))
+      render();
+  }
+}, 900);
+refresh();

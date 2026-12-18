@@ -1,0 +1,287 @@
+package app.bookbuddy;
+
+import android.app.Activity;
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.view.*;
+import android.webkit.*;
+import androidx.webkit.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+public class MainActivity extends Activity {
+
+  static final String ORIGIN = "https://bookbuddy.invalid";
+  private WebView view;
+  private final ExecutorService pool = Executors.newFixedThreadPool(3);
+  private final Map<String, JSONObject> hits = new ConcurrentHashMap<>();
+
+  public void onCreate(Bundle state) {
+    super.onCreate(state);
+    view = new WebView(this);
+    android.widget.FrameLayout root = new android.widget.FrameLayout(this);
+    root.addView(view);
+    setContentView(root);
+    root.setOnApplyWindowInsetsListener((v, w) -> {
+      v.setPadding(
+        w.getSystemWindowInsetLeft(),
+        w.getSystemWindowInsetTop(),
+        w.getSystemWindowInsetRight(),
+        w.getSystemWindowInsetBottom()
+      );
+      return w.consumeSystemWindowInsets();
+    });
+    if (Build.VERSION.SDK_INT >= 33) getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+      0,
+      this::onBackPressed
+    );
+    WebSettings s = view.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setBlockNetworkLoads(true);
+    view.setWebChromeClient(
+      new WebChromeClient() {
+        public boolean onConsoleMessage(ConsoleMessage m) {
+          if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR) android.util.Log.e(
+            "BookBuddy",
+            m.lineNumber() + " " + m.message()
+          );
+          return true;
+        }
+      }
+    );
+    view.setWebViewClient(
+      new WebViewClient() {
+        public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
+          return r.isForMainFrame() || !"blob".equals(r.getUrl().getScheme());
+        }
+
+        public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest r) {
+          Uri u = r.getUrl();
+          String p = u.getPath();
+          if (
+            r
+              .getUrl()
+              .toString()
+              .startsWith(ORIGIN + "/")
+          ) try {
+            if (p.matches("/[a-z]+\\.(js|html|css|woff2|txt)")) {
+              String mime = switch (Catalog.ext(p)) {
+                case "html" -> "text/html";
+                case "js" -> "text/javascript";
+                case "css" -> "text/css";
+                case "woff2" -> "font/woff2";
+                default -> "text/plain";
+              };
+              return new WebResourceResponse(mime, "UTF-8", getAssets().open(p.substring(1)));
+            }
+            if (p.matches("/book/[a-f0-9-]{36}(/\\d+)?")) {
+              String[] parts = p.split("/");
+              JSONObject row = Shelf.read(MainActivity.this, parts[2]);
+              if (
+                !"ready".equals(row.optString("state")) || row.optBoolean("audio")
+              ) throw new IOException();
+              File f = Shelf.file(MainActivity.this, row, 0);
+              if (parts.length == 4) return new WebResourceResponse(
+                "image/jpeg",
+                null,
+                new ByteArrayInputStream(Shelf.page(f, Integer.parseInt(parts[3])))
+              );
+              return new WebResourceResponse("application/octet-stream", null, new FileInputStream(f));
+            }
+          } catch (Exception e) {
+            android.util.Log.w("BookBuddy", "Read failed", e);
+          }
+          return new WebResourceResponse(
+            "text/plain",
+            "utf-8",
+            404,
+            "Missing",
+            Map.of(),
+            new ByteArrayInputStream(new byte[0])
+          );
+        }
+      }
+    );
+    WebViewCompat.addWebMessageListener(
+      view,
+      "androidBridge",
+      Set.of(ORIGIN),
+      (w, m, origin, main, reply) -> {
+        if (!main) return;
+        try {
+          JSONObject request = new JSONObject(m.getData());
+          String op = request.getString("op");
+          Runnable task = () -> {
+            JSONObject result = new JSONObject();
+            try {
+              result.put("token", request.getInt("token"));
+              result.put("data", handle(request));
+            } catch (Exception | LinkageError e) {
+              try {
+                result.put("error", Objects.toString(e.getMessage(), "Something went wrong"));
+              } catch (Exception ignored) {}
+            }
+            runOnUiThread(() -> {
+              if (!isDestroyed()) reply.postMessage(result.toString());
+            });
+          };
+          if (Set.of("search", "delete").contains(op)) pool.execute(task);
+          else task.run();
+        } catch (JSONException ignored) {}
+      }
+    );
+    view.loadUrl(ORIGIN + "/index.html");
+  }
+
+  private void notifications() {
+    if (
+      Build.VERSION.SDK_INT >= 33 && checkSelfPermission("android.permission.POST_NOTIFICATIONS") != 0
+    ) requestPermissions(new String[] { "android.permission.POST_NOTIFICATIONS" }, 3);
+  }
+
+  private Object handle(JSONObject r) throws Exception {
+    String id = r.optString("id");
+    switch (r.getString("op")) {
+      case "search":
+        JSONArray a = Catalog.search(r.getBoolean("audio"), r.getString("query"), r.optInt("page", 1));
+        if (hits.size() > 1200) hits.clear();
+        for (int i = 0; i < a.length(); i++) {
+          JSONObject hit = a.getJSONObject(i);
+          hits.put(hit.getString("id"), hit);
+        }
+        return a;
+      case "list":
+        return Shelf.list(this);
+      case "download":
+        JSONObject book = Shelf.db(this).contains(id) ? Shelf.read(this, id) : hits.get(id);
+        if (book == null) throw new IOException("Please search again");
+        if (book.optString("state").equals("ready")) throw new IOException("Already saved");
+        if (!book.optBoolean("audio") && !book.optBoolean("canRead")) throw new IOException(
+          "Choose EPUB or PDF"
+        );
+        Transfer.start(this, new JSONObject(book.toString()));
+        notifications();
+        break;
+      case "pause":
+        Transfer.pause(this);
+        break;
+      case "delete":
+        if (
+          id.equals(Transfer.active) || id.equals(Player.status().optString("id"))
+        ) throw new IOException("Stop playback or pause the transfer first");
+        Shelf.erase(Shelf.dir(this, id));
+        Shelf.db(this).edit().remove(id).apply();
+        getSharedPreferences("progress", 0)
+          .edit()
+          .remove(id + "i")
+          .remove(id + "p")
+          .apply();
+        break;
+      case "pick":
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+          .addCategory(Intent.CATEGORY_OPENABLE)
+          .setType("*/*");
+        startActivityForResult(pick, 7);
+        break;
+      case "audio":
+        String action = r.getString("action");
+        if ("stop".equals(action)) {
+          stopService(new Intent(this, Player.class));
+          break;
+        }
+        JSONObject row = Shelf.read(this, id);
+        if (!row.optBoolean("audio") || !row.optString("state").equals("ready")) throw new IOException(
+          "Missing audio"
+        );
+        Intent i = new Intent(this, Player.class).setAction(action).putExtra("id", id);
+        if (r.has("track")) i.putExtra("track", r.getInt("track")).putExtra("ms", r.getInt("ms"));
+        if (r.has("speed")) i.putExtra("speed", (float) r.getDouble("speed"));
+        startForegroundService(i);
+        break;
+      case "status":
+        return Player.status();
+      case "exit":
+        moveTaskToBack(true);
+        break;
+    }
+    return true;
+  }
+
+  public void onActivityResult(int code, int result, Intent data) {
+    super.onActivityResult(code, result, data);
+    if (code != 7 || result != RESULT_OK || data == null) return;
+    Uri uri = data.getData();
+    pool.execute(() -> {
+      String msg;
+      File dir = null;
+      try {
+        String name;
+        try (
+          Cursor cur = getContentResolver().query(
+            uri,
+            new String[] { OpenableColumns.DISPLAY_NAME },
+            null,
+            null,
+            null
+          )
+        ) {
+          if (cur == null || !cur.moveToFirst()) throw new IOException("Cannot read selection");
+          name = cur.getString(0);
+        }
+        String fmt = Catalog.ext(name);
+        boolean audio = Catalog.AUDIO.contains(fmt);
+        if (!audio && !Catalog.BOOK.contains(fmt)) throw new IOException(
+          "Select a supported ebook or audio file"
+        );
+        JSONObject row = Catalog.item(
+          UUID.randomUUID().toString(),
+          audio,
+          name.substring(0, name.lastIndexOf('.')),
+          "On this device",
+          fmt,
+          "Imported"
+        );
+        dir = Shelf.dir(this, row.getString("id"));
+        dir.mkdirs();
+        File f = new File(dir, "book." + fmt);
+        try (
+          InputStream in = getContentResolver().openInputStream(uri);
+          OutputStream out = new FileOutputStream(f)
+        ) {
+          byte[] b = new byte[65536];
+          int n;
+          while ((n = in.read(b)) != -1) out.write(b, 0, n);
+        }
+        Shelf.finish(this, row, new JSONArray().put(f.getName()));
+        msg = "Added to library";
+      } catch (Exception e) {
+        msg = Objects.toString(e.getMessage(), "Import failed");
+        if (dir != null) try {
+          Shelf.erase(dir);
+        } catch (Exception ignored) {}
+      }
+      String js = "window.imported(" + JSONObject.quote(msg) + ")";
+      runOnUiThread(() -> {
+        if (!isDestroyed()) view.evaluateJavascript(js, null);
+      });
+    });
+  }
+
+  public void onBackPressed() {
+    view.evaluateJavascript("window.back ? window.back() : null", null);
+  }
+
+  public void onDestroy() {
+    pool.shutdownNow();
+    view.destroy();
+    super.onDestroy();
+  }
+}
