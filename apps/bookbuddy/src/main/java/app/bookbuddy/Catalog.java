@@ -125,9 +125,14 @@ final class Catalog {
     boolean all,
     boolean author
   ) throws Exception {
-    if (!audio) return new BookSearch(query, all, path ->
-      fetch(path + (author ? "&columns%5B%5D=a" : ""), false)
-    ).run(page, terms);
+    if (!audio) {
+      // Broad metadata search can fill entire pages with a publisher or series
+      // containing the word "library". Keep ISBN and All results unrestricted.
+      String columns = author ? "&columns%5B%5D=a" :
+        all || query.replaceAll("[ -]", "").matches("(?i)(isbn:?)?[0-9]{9,12}[0-9x]") ?
+        "" : "&columns%5B%5D=t&columns%5B%5D=a";
+      return new BookSearch(query, all, path -> fetch(path + columns, false)).run(page, terms);
+    }
     String clean = query.trim().replaceAll("(?i)\\s+by\\s+", " ").replaceAll("\\s+", " ");
     String q = page == 1 || terms.isEmpty() ? clean : terms;
     BookSearch scorer = new BookSearch(query, false, null);

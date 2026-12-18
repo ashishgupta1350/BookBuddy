@@ -1,4 +1,17 @@
 import {
+  alternative,
+  complete,
+  filterRows,
+  localMatches,
+  lookup,
+  makeIndex,
+  normalize,
+  related,
+  remember,
+} from './search.js';
+import {
+  History,
+  SlidersHorizontal,
   BookOpen,
   FolderOpen,
   Square,
@@ -103,8 +116,15 @@ let tab = 'discover',
   audioNotice = '',
   query = '',
   results = [],
-  page = 1,
-  searchPages = [],
+  allRows = [],
+  filters = {},
+  effective = '',
+  suggestion = '',
+  nextPage = 0,
+  nextTerms = '',
+  loadingMore = false,
+  relatedOpen = false,
+  libraryQuery = '',
   scope = 'books',
   searchId = 0,
   busy = false,
@@ -227,7 +247,8 @@ function editions(group, selected) {
     chosen = files.find((f) => f.id === selected) || files[0];
   const formats = [...new Set(files.map((f) => f.format))];
   const saved = record(chosen.id);
-  const action = saved?.state === 'ready' ? 'open' : saved?.state === 'working' ? 'manage' : 'download';
+  const action =
+    saved?.state === 'ready' ? 'open' : saved?.state === 'working' ? 'manage' : 'download';
   modal(
     'Choose edition',
     `<div class="edition">${cover(chosen.cover ? chosen : group)}<div><h3>${esc(chosen.title)}</h3><small>${esc(chosen.author)}</small></div></div>
@@ -258,7 +279,8 @@ function discover() {
   return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
  <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
 
- <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search BookBuddy" name="query" required maxlength="160" placeholder="Search BookBuddy" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
+ <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search BookBuddy" name="query" autocomplete="off" aria-controls="completions" aria-expanded="false" required maxlength="160" placeholder="Search BookBuddy" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
+ <div id="completions" hidden></div>
  ${
    !query
      ? audio
@@ -293,9 +315,7 @@ function discover() {
      ? '<div class="empty"><div class="load"></div><p>Searching…</p></div>'
      : error
        ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
-       : `${audio && results.some((r) => r.broadened) ? '<p class="hint">Showing possible title matches. Check the author before downloading.</p>' : ''}<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : audio ? '<p class="hint">No matching recordings here. Try a shorter title or the author’s name.</p>' : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
- ${audio && !busy && audioNotice ? `<p class="hint catalog-status">${esc(audioNotice)}</p>` : ''}
- ${page > 1 || searchPages[page - 1]?.next ? `<div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${searchPages[page - 1]?.next ? '' : 'disabled'}>Next</button></div>` : ''}`
+       : searchResults()
  }</section>`
  }`;
 }
@@ -333,12 +353,13 @@ function device() {
 
 function renderDeviceRows() {
   if (!$('deviceRows')) return;
-  const query = localQuery.toLowerCase().trim();
-  const rows = local.rows.filter(
-    (b) =>
-      (!booksOnly || looksLikeBook(b)) &&
-      (localFilter === 'all' || b.format === localFilter) &&
-      (b.title + ' ' + b.folder).toLowerCase().includes(query),
+  const rows = localMatches(
+    local.rows.filter(
+      (b) =>
+        (!booksOnly || looksLikeBook(b)) && (localFilter === 'all' || b.format === localFilter),
+    ),
+    localQuery,
+    (b) => b.title + ' ' + b.folder,
   );
   $('deviceRows').innerHTML =
     (selecting
@@ -394,7 +415,8 @@ function showDevice(data) {
   const searchFocused = document.activeElement === $('localQuery');
   const caret = searchFocused ? $('localQuery').selectionStart : null;
   local = next;
-  if (localFilter !== 'all' && !local.rows.some((b) => b.format === localFilter)) localFilter = 'all';
+  if (localFilter !== 'all' && !local.rows.some((b) => b.format === localFilter))
+    localFilter = 'all';
   const removable = new Set(local.rows.filter((b) => b.canDelete).map((b) => b.id));
   for (const id of selected) if (!removable.has(id)) selected.delete(id);
   if (tab === 'device' && !current) {
@@ -429,8 +451,7 @@ async function refreshDevice(manual = false) {
 }
 
 function library() {
-  const all = books.filter((b) => b.state === 'ready'),
-    rows = all.filter((b) => libFilter === 'all' || b.audio === (libFilter === 'audio'));
+  const all = books.filter((b) => b.state === 'ready');
   return `<div class="between"><h1>My library</h1><small>${all.length} saved</small></div><div class="chips">${[
     ['all', 'All'],
     ['books', 'Ebooks'],
@@ -442,7 +463,26 @@ function library() {
     )
     .join(
       '',
-    )}</div>${rows.length ? rows.map(row).join('') : empty(BookOpen, 'Your shelf is waiting', 'Books you download or import will appear here for offline use.', 'Find a book')}`;
+    )}</div>${all.length ? `<input id="libraryQuery" type="search" aria-label="Search library" placeholder="Search title or author" value="${esc(libraryQuery)}">` : ''}<div id="libraryRows">${libraryRows()}</div>`;
+}
+function libraryRows() {
+  const rows = localMatches(
+    books.filter(
+      (b) => b.state === 'ready' && (libFilter === 'all' || b.audio === (libFilter === 'audio')),
+    ),
+    libraryQuery,
+    (b) => b.title + ' ' + (b.author || ''),
+  );
+  return rows.length
+    ? rows.map(row).join('')
+    : libraryQuery && books.some((b) => b.state === 'ready')
+      ? '<p class="hint">No matching books in this selection.</p>'
+      : empty(
+          BookOpen,
+          'Your shelf is waiting',
+          'Books you download or import will appear here for offline use.',
+          'Find a book',
+        );
 }
 function empty(i, t, p, label) {
   return `<div class="empty">${ico(i, 36)}<h2>${t}</h2><p>${p}</p><button class="cta" data-do="tab:discover">${label} ${ico(ArrowRight, 17)}</button></div>`;
@@ -490,11 +530,12 @@ function render() {
   app.innerHTML = `<main>${header()}${tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
   mini();
   if (tab === 'device') bindDevice();
-  if ($('search'))
-    $('search').onsubmit = (e) => {
-      e.preventDefault();
-      search($('q').value);
+  if ($('libraryQuery'))
+    $('libraryQuery').oninput = (e) => {
+      libraryQuery = e.target.value;
+      $('libraryRows').innerHTML = libraryRows();
     };
+  if ($('search')) bindSearch();
 }
 function mini() {
   if (!$('mini')) return;
@@ -513,53 +554,216 @@ function go(t) {
   render();
   scrollTo(0, 0);
 }
-async function search(str, p = 1, reset = true) {
-  if (reset) searchPages = [];
+const indexReady = Promise.all(
+  ['words', 'suggestions'].map(async (file) => {
+    const response = await fetch('/' + file + '.txt');
+    if (!response.ok) throw Error('Missing search index');
+    return response.text();
+  }),
+)
+  .then(([words, entries]) => makeIndex(words, entries))
+  .catch(() => null);
+let options = [],
+  suggestionTimer;
+const historyKey = () => (audio ? 'recentAudio' : 'recentBooks');
+function recent() {
+  try {
+    return JSON.parse(storage[historyKey()] || '[]').filter((s) => typeof s === 'string');
+  } catch {
+    return [];
+  }
+}
+function hideSuggestions() {
+  clearTimeout(suggestionTimer);
+  if (!$('completions')) return;
+  $('completions').hidden = true;
+  $('q').setAttribute('aria-expanded', 'false');
+}
+async function showSuggestions() {
+  const input = $('q'),
+    index = await indexReady;
+  if (!input || document.activeElement !== input) return;
+  const typed = input.value.trim(),
+    history = recent();
+  options = complete(
+    typed,
+    history,
+    index,
+    books.filter((b) => b.state === 'ready' && b.audio === audio),
+    !audio && scope === 'author',
+  );
+  if (typed.length >= 4 && !options.length) {
+    const guess = alternative(typed, index, !audio && scope === 'author');
+    if (guess) options = [{ text: guess, kind: 'Suggestion' }];
+  }
+  if (!options.length) return hideSuggestions();
+  $('completions').innerHTML =
+    (typed
+      ? ''
+      : '<div class="between"><small>Recent searches</small><button class="text" data-do="clearHistory">Clear all</button></div>') +
+    options
+      .map(
+        (item, i) =>
+          `<div class="line"><button class="completion fill" data-do="suggest:${i}">${ico(item.kind === 'Recent' ? History : Search, 16)}<span class="fill crop">${esc(item.text)}</span>${item.kind !== 'Recent' ? `<small>${item.kind}</small>` : ''}</button>${item.kind === 'Recent' ? btn('forget:' + i, X, 'Remove recent search', 'round tiny flat', 16) : ''}</div>`,
+      )
+      .join('');
+  $('completions').hidden = false;
+  input.setAttribute('aria-expanded', 'true');
+  keepSearchVisible();
+}
+function keepSearchVisible() {
+  if ($('q') && document.activeElement === $('q')) {
+    $('search').scrollIntoView({ block: 'start' });
+  }
+}
+window.addEventListener('resize', keepSearchVisible);
+function bindSearch() {
+  $('search').onsubmit = (e) => {
+    e.preventDefault();
+    search($('q').value);
+  };
+  $('q').onfocus = () => {
+    keepSearchVisible();
+    showSuggestions();
+  };
+  $('q').oninput = () => {
+    hideSuggestions();
+    suggestionTimer = setTimeout(showSuggestions, 100);
+  };
+  $('q').onkeydown = (e) => {
+    if (e.key === 'Escape') hideSuggestions();
+    if (e.key === 'ArrowDown' && !$('completions').hidden) {
+      e.preventDefault();
+      $('completions').querySelector('.completion')?.focus();
+    }
+  };
+}
+document.addEventListener('pointerdown', (e) => {
+  if (!e.target.closest('#search,#completions')) hideSuggestions();
+});
+const relatedTerms = () => related(effective, allRows, !audio && scope === 'author');
+function searchResults() {
+  const count = Object.values(filters).filter(Boolean).length;
+  const terms = relatedTerms();
+  const correction =
+    effective !== query
+      ? `<p class="hint correction">Showing results for <strong>${esc(effective)}</strong><br><button class="text" data-do="literal">Search instead for “${esc(query)}”</button></p>`
+      : suggestion
+        ? `<button class="text correction" data-do="alternative">Did you mean “${esc(suggestion)}”?</button>`
+        : '';
+  return `${correction}
+   <div class="between result-tools"><small aria-live="polite">${results.length} ${results.length === 1 ? 'result' : 'results'}</small>
+   ${allRows.length ? `<button class="text" data-do="filters">${ico(SlidersHorizontal, 16)} Filters${count ? ' (' + count + ')' : ''}</button>` : ''}</div>
+   ${
+     terms.length
+       ? `<button class="text related" data-do="related" aria-expanded="${relatedOpen}">Related searches ${ico(relatedOpen ? X : ChevronRight, 15)}</button>
+   ${relatedOpen ? `<div class="chips">${terms.map((s, i) => `<button data-do="relatedTerm:${i}">${esc(s)}</button>`).join('')}</div>` : ''}`
+       : ''
+   }
+   ${audio && results.some((r) => r.broadened) ? '<p class="hint">Possible title matches. Check the author before downloading.</p>' : ''}
+   ${results.length ? results.map(row).join('') : count ? '<p class="hint">No matches in the loaded results. <button class="text" data-do="resetFilters">Clear filters</button></p>' : '<p class="hint">No matches here. Try a shorter title or the author’s name.</p>'}
+   ${audioNotice ? `<p class="hint catalog-status">${esc(audioNotice)}</p>` : ''}
+   ${nextPage ? `<button class="wide cta secondary" data-do="moreResults" ${loadingMore ? 'disabled' : ''}>${loadingMore ? 'Searching…' : 'Load more results'}</button>` : ''}`;
+}
+function showFilters() {
+  function dropdown(key, label, values) {
+    const choices = [...new Set(values.filter(Boolean))].sort();
+    if (!choices.length) return '';
+    return `<label>${label}<select id="filter-${key}"><option value="">All</option>${choices.map((v) => `<option value="${esc(v)}" ${filters[key] === v ? 'selected' : ''}>${esc(key === 'format' ? v.toUpperCase() : v)}</option>`).join('')}</select></label>`;
+  }
+  modal(
+    'Filters',
+    `<div class="search-filters">
+    ${dropdown(
+      'format',
+      'Format',
+      allRows.flatMap((r) => (r.editions || [r]).map((f) => f.format)),
+    )}
+    ${dropdown(
+      'language',
+      'Language',
+      allRows.map((r) => r.language),
+    )}
+    <label><input type="checkbox" id="availability" ${filters.play || filters.readable ? 'checked' : ''}>${audio ? 'Play now only' : 'Readable in BookBuddy'}</label>
+    <small>Filters apply to the results loaded so far.</small>
+    <div class="between"><button class="text" data-do="resetFilters">Reset</button><button class="cta" data-do="applyFilters">Show results</button></div></div>`,
+  );
+}
+function applyFilters(value) {
+  filters = value;
+  results = filterRows(allRows, filters);
+  render();
+}
+async function search(str, literal = false) {
   const id = ++searchId;
   query = str.trim();
   if (!query) scope = 'books';
-  page = p;
-  error = '';
-  results = [];
-  audioNotice = '';
   busy = !!query;
+  effective = query;
+  error = suggestion = audioNotice = nextTerms = '';
+  nextPage = 0;
+  relatedOpen = loadingMore = false;
+  allRows = results = [];
+  filters = {};
   go('discover');
   if (!query) return;
   try {
-    let batch = searchPages[p - 1];
-    if (!batch) {
-      const prev = searchPages[p - 2];
-      const data = await call('search', {
-        audio,
-
-        query,
-        page: prev?.next || 1,
-        terms: prev?.terms || '',
-        all: scope === 'all',
-        author: scope === 'author',
-      });
-      if (id !== searchId) return;
-      if (audio && data.unavailable?.length)
-        audioNotice = 'Some results may be missing. Try again in a moment.';
-      const rows = audio ? data.rows : groupBooks(data.rows);
-      for (let i = 0; i < Math.max(1, rows.length); i += 25)
-        searchPages.push({
-          rows: rows.slice(i, i + 25),
-          terms: data.terms,
-          note: audioNotice,
-          next: i + 25 < rows.length || data.next,
-        });
-      batch = searchPages[p - 1];
-    }
-    results = batch.rows;
-    audioNotice = batch.note || '';
-  } catch (e) {
+    const index = await indexReady;
+    if (id !== searchId) return;
+    const author = !audio && scope === 'author';
+    const other = literal ? '' : alternative(query, index, author);
+    const data = await lookup(query, other, (text) =>
+      call('search', { audio, query: text, page: 1, terms: '', all: scope === 'all', author }),
+    );
+    if (id !== searchId) return;
+    effective = data.effective;
+    suggestion = data.suggestion || '';
+    try {
+      storage[historyKey()] = JSON.stringify(remember(recent(), effective));
+    } catch {}
+    if (audio && data.unavailable?.length)
+      audioNotice = 'Some results may be missing. Try again in a moment.';
+    nextPage = data.next;
+    nextTerms = data.terms;
+    results = allRows = audio ? data.rows : groupBooks(data.rows);
+  } catch {
     if (id === searchId)
       error = 'Search is temporarily unavailable. Check your connection and try again.';
   }
   if (id === searchId) {
     busy = false;
-    render();
+    if (tab === 'discover') render();
+  }
+}
+async function moreResults() {
+  if (!nextPage || loadingMore) return;
+  const id = searchId;
+  loadingMore = true;
+  render();
+  try {
+    const data = await call('search', {
+      audio,
+      query: effective,
+      page: nextPage,
+      terms: nextTerms,
+      all: scope === 'all',
+      author: scope === 'author',
+    });
+    if (id !== searchId) return;
+    const rows = allRows.flatMap((r) => r.editions || [r]);
+    const seen = new Set(rows.map((r) => r.id));
+    rows.push(...data.rows.filter((r) => !seen.has(r.id)));
+    allRows = audio ? rows : groupBooks(rows);
+    nextPage = data.next;
+    nextTerms = data.terms;
+    results = filterRows(allRows, filters);
+  } catch {
+    if (id === searchId) toast('Could not load more results. Try again.');
+  } finally {
+    if (id === searchId) {
+      loadingMore = false;
+      if (tab === 'discover') render();
+    }
   }
 }
 function modal(title, body) {
@@ -593,7 +797,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.6</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
+    `<p>Android preview · 0.1.7</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
@@ -835,7 +1039,8 @@ const stamp = (s) => {
     pad = (n) => String(n).padStart(2, '0');
   return (hours ? hours + ':' : '') + pad(Math.floor(secs / 60) % 60) + ':' + pad(secs % 60);
 };
-const send = (action, opts = {}) => call('audio', { id: current?.id || playing.id, action, ...opts });
+const send = (action, opts = {}) =>
+  call('audio', { id: current?.id || playing.id, action, ...opts });
 function trackLabels() {
   return current?.stream ? playing.book?.files || [] : current?.files || [];
 }
@@ -860,7 +1065,10 @@ function renderAudio() {
   }
   $('elapsed').textContent = stamp(elapsed);
   $('audioLength').textContent = duration ? stamp(duration) : '';
-  $('playIcon').innerHTML = ico(state.playing || (state.buffering && state.wantPlay) ? Pause : Play, 33);
+  $('playIcon').innerHTML = ico(
+    state.playing || (state.buffering && state.wantPlay) ? Pause : Play,
+    33,
+  );
   $('rate').textContent = (state.speed || 1) + '×';
   const count = trackLabels().length;
   $('filename').textContent =
@@ -919,7 +1127,10 @@ async function player(b) {
 }
 window.back = () => {
   if (sheet.open) sheet.close();
-  else if (current) closeBook();
+  else if ($('completions') && !$('completions').hidden) {
+    hideSuggestions();
+    $('q').blur();
+  } else if (current) closeBook();
   else if (tab === 'discover' && query) search('');
   else if (tab !== 'discover') go('discover');
   else call('exit');
@@ -928,6 +1139,7 @@ window.imported = async (b) => {
   if (current) closeBook();
   sheet.close();
   libFilter = 'all';
+  libraryQuery = '';
   if (tab !== 'device') tab = 'library';
   await refresh();
   await openBook(record(b.id) || b);
@@ -1097,10 +1309,58 @@ document.addEventListener('click', async (e) => {
       libFilter = id;
       render();
       break;
-    case 'next':
-    case 'prev':
+    case 'suggest': {
+      const choice = options[+id];
+      if (!choice) break;
+      if (!audio && choice.kind === 'Author') scope = 'author';
+      search(choice.text);
+      break;
+    }
+    case 'clearHistory':
+    case 'forget':
+      if (op === 'clearHistory') storage.removeItem(historyKey());
+      else
+        storage[historyKey()] = JSON.stringify(
+          recent().filter((s) => normalize(s) !== options[+id].key),
+        );
+      $('q').focus();
+      showSuggestions();
+      break;
+    case 'filters':
+      showFilters();
+      break;
+    case 'applyFilters':
+      applyFilters({
+        format: $('filter-format')?.value,
+        language: $('filter-language')?.value,
+        play: audio && $('availability').checked,
+        readable: !audio && $('availability').checked,
+      });
+      break;
+    case 'resetFilters':
+      applyFilters({});
+      break;
+    case 'related':
+      relatedOpen = !relatedOpen;
+      render();
+      break;
+    case 'relatedTerm': {
+      const term = relatedTerms()[+id];
+      scope = 'books';
+      if (term) search(term, true);
+      break;
+    }
+    case 'literal':
+      search(query, true);
+      break;
+    case 'alternative':
+      search(suggestion, true);
+      break;
+    case 'moreResults':
+      moreResults();
+      break;
     case 'retry':
-      search(query, page + (op === 'next' ? 1 : op === 'prev' ? -1 : 0), false);
+      search(query);
       break;
     case 'detail':
       detail(b);
@@ -1184,7 +1444,10 @@ document.addEventListener('click', async (e) => {
       const loc = current.pages ? pdfPage : view?.lastLocation?.cfi;
       if (loc == null) break;
       const item = { loc, label: $('chapter').textContent, progress: $('progress').textContent };
-      storage[current.id + 'marks'] = JSON.stringify([item, ...marks().filter((m) => m.loc !== loc)]);
+      storage[current.id + 'marks'] = JSON.stringify([
+        item,
+        ...marks().filter((m) => m.loc !== loc),
+      ]);
       bookmarkPanel();
       break;
     }
@@ -1313,7 +1576,8 @@ call('deviceCached')
   .finally(() => {
     setTimeout(() => refreshDevice(), 1500);
     setInterval(() => {
-      if (tab === 'device' && !current && !document.hidden && !sheet.open && !selecting) refreshDevice();
+      if (tab === 'device' && !current && !document.hidden && !sheet.open && !selecting)
+        refreshDevice();
     }, 20000);
   });
 refresh();

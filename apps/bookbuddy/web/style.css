@@ -281,6 +281,77 @@ form {
 form:focus-within {
   border-color: var(--teal);
 }
+#search {
+  scroll-margin-top: 16px;
+}
+#completions {
+  margin-top: 5px;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  padding: 4px 14px;
+  max-height: 41dvh;
+  overflow: auto;
+  box-shadow: 0 5px 16px #173e3210;
+}
+#completions .between,
+.completion {
+  min-height: 44px;
+}
+.completion {
+  padding: 9px 0;
+  text-align: left;
+}
+.completion small {
+  font-weight: 400;
+  font-size: 12px;
+}
+.correction {
+  overflow-wrap: anywhere;
+  margin: 10px 0;
+}
+.correction button {
+  text-align: left;
+  min-height: 32px;
+}
+.result-tools {
+  min-height: 38px;
+}
+.related {
+  min-height: 36px;
+  margin-bottom: 4px;
+}
+.search-filters {
+  display: grid;
+  gap: 20px;
+  margin-top: 24px;
+}
+.search-filters label {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  font-weight: 600;
+}
+.search-filters input {
+  accent-color: var(--teal);
+  width: 20px;
+  height: 20px;
+}
+.search-filters select,
+#libraryQuery {
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px;
+  min-width: 0;
+}
+.search-filters select {
+  flex: 1;
+}
+#libraryQuery {
+  width: 100%;
+  margin-bottom: 12px;
+}
 form input {
   background: none;
   border: none;

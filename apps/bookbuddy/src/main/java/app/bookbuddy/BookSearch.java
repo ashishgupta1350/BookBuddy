@@ -30,13 +30,30 @@ final class BookSearch {
     author = parts.length > 1 ? parts[1] : "";
   }
 
-  private static String norm(String s) {
+  static String norm(String s) {
     return Normalizer.normalize(s.toLowerCase(Locale.ROOT), Normalizer.Form.NFKD)
       .replaceAll("\\p{M}+", "")
       .replace("&", " and ")
       .replaceAll("['’]", "")
       .replaceAll("[^\\p{L}\\p{N}]+", " ")
       .trim();
+  }
+
+  static List<String> keywords(String s) {
+    List<String> words = new ArrayList<>();
+    for (String word : norm(s).split(" ")) {
+      if (!word.isEmpty() && !Set.of("the","a","an","of","and","by","in","to","for").contains(word))
+        words.add(word);
+    }
+    return words;
+  }
+
+  static boolean unordered(String query, String title, String author) {
+    List<String> wanted = keywords(query);
+    if (wanted.size() < 2) return false;
+    List<String> available = keywords(title + " " + author);
+    for (String word : wanted) if (!available.remove(word)) return false;
+    return true;
   }
 
   // Accept an adjacent transposition in a name without loosening title matches.
@@ -111,7 +128,9 @@ final class BookSearch {
       titleWords > 0 &&
       titleWords < terms.length &&
       target.startsWith(main + " ");
-    int score = exact ? 1000 : combined ? 950 : starts ? 850 : phrase ? 710 : authorOnly ? 680 : 0;
+    boolean reordered = !exact && unordered(target,main,"") && keywords(main).size()==keywords(target).size();
+    int score = exact ? 1000 : combined ? 950 : reordered ? 920 : starts ? 850 : phrase ? 710 :
+      authorOnly ? 680 : unordered(target,t,a) ? 520 : 0;
     score += (200 * coverage) / terms.length + (100 * titleWords) / terms.length;
     int names = nameHits(writer, a);
     boolean attributed = writer.isEmpty() || names == writer.split(" ").length;
@@ -126,7 +145,7 @@ final class BookSearch {
     return new Ranked(
       row,
       score,
-      !article && attributed && (exact || combined || starts || authorOnly) && readable
+      !article && attributed && (exact || reordered || combined || starts || authorOnly) && readable
     );
   }
 

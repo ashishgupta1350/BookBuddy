@@ -11,5 +11,8 @@
     "fflate": "^0.8.4",
     "lucide": "^1.94.0",
     "tinycolor2": "^1.6.0"
+  },
+  "devDependencies": {
+    "popular-english-words": "1.0.2"
   }
 }

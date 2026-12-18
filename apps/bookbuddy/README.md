@@ -1,11 +1,14 @@
-# BookBuddy 0.1.6 for Android
+# BookBuddy 0.1.7 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install BookBuddy-0.1.6.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install BookBuddy-0.1.7.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
+- Discover suggests titles and authors from bundled data, saved books and recent searches. It keeps up to 12 recent searches per media type locally. Tap the search field to revisit or remove them. Clear all clears that media type. Typing does not call a catalog.
+- On submission BookBuddy can try one alternate spelling or reordered title using an offline English vocabulary and title list. A correction shows the wording used and a button to search the original. Related searches suggest topics, authors or titles. They run only after you tap a suggestion. This is keyword matching with a limited set of related topics.
+- Filters apply to loaded results, including additional batches from Load more results. Choose a format, language when available, readable ebooks or immediately playable audio. Library and On device support local spelling and word-order matching.
 - Books is the default LibGen search. Author restricts the query to the author field. All results includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
 - Open a saved EPUB and tap the center to hide or reveal controls. Use the text menu for typeface, size, color, spacing, margins, alignment and page or scroll mode. Use the magnifier for in-book search, the bookmark icon to save or revisit a position, and the list for chapters. PDF controls support swiping, bookmarks, page navigation and zoom.
 - Audiobook search checks Internet Archive, LibriVox, Project Gutenberg, Find Audiobook, and AudioBookBay in parallel. The first four support direct audio where the catalog exposes downloadable files. AudioBookBay uses BitTorrent. Matching editions appear in one list under BookBuddy's audiobook search. Searches can return results while a catalog is offline. Catalog metadata may be incomplete.
@@ -18,7 +21,7 @@ Install BookBuddy-0.1.6.apk on Android 9 or higher with an up-to-date Android Sy
 
 ## Network and privacy
 
-Search terms go to third-party catalogs for the selected book type. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
+Submitted search terms and possible spelling or word-order corrections go to third-party catalogs for the selected book type. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
 
 Direct BitTorrent exposes your IP address to peers and may upload pieces during the transfer. Sharing ends when the transfer stops. No proxy or VPN is bundled. Network and carrier data charges can apply. Use only files you have permission to download and, for torrents, share. Catalog results do not establish rights. To avoid peer traffic, use local imports or direct ebooks.
 
@@ -38,6 +41,8 @@ node build.mjs
 The result is `build/outputs/apk/release/BookBuddy-release.apk`. Running build.mjs regenerates the web bundle, fonts and license notices before Gradle packages them. The signing key stays on the build machine. An APK signed with a different key cannot upgrade this one in place.
 
 ## Tests
+
+After running `node build.mjs`, run `node tests/smart-search.mjs` to check spelling, suggestions, lookup behavior, history and filtering.
 
 Use a disposable Android emulator. The test harness adds synthetic PDF and WAV entries to its app data and checks live AudioBookBay search and magnet extraction. For the torrent fixture, two sessions bind only to loopback with discovery disabled. No public audiobook swarm is joined. For a search-only run, pass `-e audioTitles "Title One,Title Two"` before the instrumentation component. The default searches every audiobook catalog. Add `-e catalog archive` or `-e catalog bay` to isolate those sources. Connection errors leave availability unknown. The standalone tests in `tests/SearchChecks.java` use a desktop JDK with jsoup and org.json on the classpath. Compile alongside Catalog.java, BookSearch.java, ArchiveAudio.java, AudioSources.java, and AudioSearch.java and run app.bookbuddy.SearchChecks.
 
@@ -61,4 +66,4 @@ The bundled search indexes use the Sound records from Project Gutenberg's catalo
 - LibGen parser and mirror resolution ported into Catalog.java from https://github.com/warreth/OpenlibExtended/tree/v1.8.2/lib/services
 - Native transfers use libtorrent4j 2.1.0-39, with ARM64, ARMv7 and x86-64 binaries. The AudioBookBay catalog parser is implemented in Java.
 
-GNU AGPL v3. See the repository LICENSE and apps/bookbuddy/NOTICE.md. The app's information screen includes notices and license text.
+GNU AGPL v3. See the repository LICENSE and apps/bookbuddy/NOTICE.md. The app's information screen includes the license. The APK also bundles dependency notices.

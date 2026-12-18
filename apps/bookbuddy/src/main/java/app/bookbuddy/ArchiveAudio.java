@@ -60,7 +60,14 @@ final class ArchiveAudio {
   }
 
   private static JSONObject lookup(String q, int page) throws Exception {
-    String expr = COLLECTIONS + " AND (title:\"" + q + "\" OR creator:\"" + q + "\")";
+    String expr = COLLECTIONS + " AND (title:\"" + q + "\" OR creator:\"" + q + "\"";
+    List<String> words = BookSearch.keywords(q);
+    if (words.size() >= 2 && words.size() <= 8) {
+      StringJoiner required = new StringJoiner(" AND ");
+      for (String word : words) required.add("(title:\"" + word + "\" OR creator:\"" + word + "\")");
+      expr += " OR (" + required + ")";
+    }
+    expr += ")";
     JSONObject response = json(
       "advancedsearch.php?q=" +
         Catalog.enc(expr) +
@@ -126,6 +133,7 @@ final class ArchiveAudio {
         ) continue;
         if (
           !t.equals(q) &&
+          !(BookSearch.keywords(t).size()==BookSearch.keywords(q).size() && BookSearch.unordered(q,t,"")) &&
           !t.contains("audiobook") &&
           !t.contains("audio book") &&
           !t.contains("memoir") &&

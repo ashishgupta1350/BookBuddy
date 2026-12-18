@@ -74,6 +74,14 @@ public class SearchChecks {
       check(batch.getInt("next") == 3, "page skipped or repeated");
     }
     BookSearch audio = new BookSearch("rich dad poor dad", false, null);
+    BookSearch loose = new BookSearch("library midnight", false, null);
+    JSONObject novel = Catalog.item("n",true,"The Midnight Library","Matt Haig","mp3","");
+    JSONObject study = Catalog.item("s",true,"Library Midnight Reading Research","Various","mp3","");
+    check(loose.rank(novel).strong && loose.rank(novel).score>loose.rank(study).score,"unordered main title");
+    check(AudioSources.matches("machine wells time","The Time Machine","H. G. Wells"),"unordered title and author");
+    check(AudioSources.matches("prejudice pride","Pride and Prejudice","Jane Austen"),"missing conjunction");
+    check(!AudioSources.matches("rich dad poor dad","Rich Dad","Poor"),"duplicate words");
+    check(BookSearch.unordered("garcia cien", "Cien años de soledad","Gabriel García Márquez"),"accents");
     JSONObject match = Catalog.item("a", true, "Rich Dad Poor Dad", "Robert Kiyosaki", "m4b", "10 MB");
     JSONObject collection = Catalog.item("b", true, "Business Collection", "Various", "mp3", "5 GB");
     check(

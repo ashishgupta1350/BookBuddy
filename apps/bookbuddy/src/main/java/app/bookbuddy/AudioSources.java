@@ -70,7 +70,7 @@ final class AudioSources {
       (" " + t + " ").contains(" " + q + " ") ||
       (!a.isEmpty() && (" " + a + " ").contains(" " + q + " "))
     ) return true;
-    if (!q.startsWith(t + " ")) return false;
+    if (!q.startsWith(t + " ")) return BookSearch.unordered(query,title,author);
     String suffix = q.substring(t.length()).trim().replaceFirst("^by ", "");
     return !a.isEmpty() && Arrays.asList(a.split(" ")).containsAll(Arrays.asList(suffix.split(" ")));
   }

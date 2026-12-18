@@ -62,7 +62,7 @@ final class AudioSearch {
     rows.sort(
       Comparator.comparingInt((JSONObject row) -> {
         int score = ranking.rank(row).score;
-        if (row.optBoolean("broadened")) score += 370;
+        if (row.optBoolean("broadened")) score -= 80;
         if (row.optBoolean("archive") || row.has("direct")) score += 45;
         if (row.optString("author").isEmpty()) score -= 15;
         return score;

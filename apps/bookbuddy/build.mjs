@@ -1,15 +1,46 @@
 import { build } from 'esbuild';
 import { readFileSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { words } from 'popular-english-words';
 const out = 'src/main/assets/';
 mkdirSync(out, { recursive: true });
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
 for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);
+// Preserve frequency order for spelling ties. Supplement general English with
+// recurring titles and author names from the bundled catalogs, never device files.
+const vocabulary = new Set(words.getMostPopular(40000).filter((w) => /^[a-z]{3,24}$/.test(w)));
+const counts = new Map();
+const suggestions = new Set();
+for (const file of ['gutenberg.tsv', 'open-audio.tsv']) {
+  for (const line of readFileSync('catalog/' + file, 'utf8').split('\n')) {
+    const [, title, author] = line.split('\t');
+    if (title && title.length < 48 && !/audiofile|notes and queries|^vol\.|https?:/i.test(title))
+      suggestions.add(
+        'T\t' +
+          title
+            .replace(/ by .+$/i, '')
+            .split(':')[0]
+            .trim(),
+      );
+    if (author && author.length < 40 && !/^(nan|various|anonymous|unknown)$/i.test(author))
+      suggestions.add('A\t' + author.trim());
+    for (const word of ((title || '') + ' ' + (author || ''))
+      .toLowerCase()
+      .match(/\b[a-z]{4,24}\b/g) || [])
+      counts.set(word, (counts.get(word) || 0) + 1);
+  }
+}
+for (const [word, count] of counts) if (count >= 2) vocabulary.add(word);
+writeFileSync(out + 'words.txt', [...vocabulary].join('\n'));
+writeFileSync(out + 'suggestions.txt', [...suggestions].join('\n'));
 copyFileSync(
   'node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2',
   out + 'sans.woff2',
 );
-copyFileSync('node_modules/@fontsource/lora/files/lora-latin-600-normal.woff2', out + 'serif.woff2');
+copyFileSync(
+  'node_modules/@fontsource/lora/files/lora-latin-600-normal.woff2',
+  out + 'serif.woff2',
+);
 copyFileSync('../../LICENSE', out + 'license.txt');
 let notices = readFileSync('NOTICE.md', 'utf8');
 for (const dep of [
