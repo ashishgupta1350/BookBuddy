@@ -84,6 +84,7 @@ function toast(msg) {
 window.onunhandledrejection = (e) => toast(e.reason?.message || 'Please try again');
 let tab = 'discover',
   audio = false,
+  useArchive = true,
   query = '',
   results = [],
   page = 1,
@@ -229,16 +230,17 @@ function row(r) {
     inShelf = tab === 'library',
     op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail';
   const pct = Number(storage[r.id + 'pct'] || 0);
-  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
+  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.archive ? 'Author unverified' : r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
  <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
   const suggestions = audio
     ? ['Pride and Prejudice', 'Frankenstein', 'Sherlock Holmes']
     : ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
-  const src = audio ? 'AudioBookBay' : 'LibGen';
+  const src = audio ? (useArchive ? 'Internet Archive' : 'AudioBookBay') : 'LibGen';
   return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
  <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
+ ${audio ? `<div class="chips audioSources"><button class="${useArchive ? 'chosen' : ''}" data-do="catalog:archive">Internet Archive</button><button class="${!useArchive ? 'chosen' : ''}" data-do="catalog:bay">AudioBookBay</button></div>` : ''}
  <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search ${src}" name="query" required maxlength="160" placeholder="Search ${src}" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
  ${
    !query
@@ -272,7 +274,7 @@ function discover() {
      ? '<div class="empty"><div class="load"></div><p>Searching the catalog…</p></div>'
      : error
        ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
-       : `<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
+       : `${audio && results.some((r) => r.broadened) ? '<p class="hint">Showing possible title matches. Check the author before downloading.</p>' : ''}<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : audio ? '<p class="hint">No matching recordings here. Try the other catalog or search by title alone.</p>' : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
  ${page > 1 || searchPages[page - 1]?.next ? `<div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${searchPages[page - 1]?.next ? '' : 'disabled'}>Next</button></div>` : ''}`
  }</section>`
  }`;
@@ -305,7 +307,7 @@ function transfers() {
             (
               b,
             ) => `<div class="row"><div class="fill"><button class="row" style="border:none;padding:0" data-do="manage:${b.id}">${cover(b)}<div class="fill"><h3>${esc(b.title)}</h3><small>${esc(b.detail)}</small></div>${ico(MoreHorizontal)}</button>
- ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.audio ? 'Torrent' : 'LibGen'}</small>
+ ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.archive ? 'Internet Archive' : b.audio ? 'Torrent' : 'LibGen'}</small>
  ${b.state === 'working' ? '<button class="text" data-do="pause">Pause</button>' : b.state === 'ready' ? `<button class="text" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'} ${ico(ArrowRight, 16)}</button>` : `<button class="text" data-do="detail:${b.id}">${b.state === 'error' ? 'Retry' : b.audio ? 'Resume' : 'Restart'}</button>`}</div></div></div>`,
           )
           .join('')
@@ -361,6 +363,7 @@ async function search(str, p = 1, reset = true) {
       const prev = searchPages[p - 2];
       const data = await call('search', {
         audio,
+        archive: useArchive,
         query,
         page: prev?.next || 1,
         terms: prev?.terms || '',
@@ -394,11 +397,11 @@ function detail(b) {
   const ok = b.audio || b.canRead;
   modal(
     b.title,
-    `<p>${esc(b.author)}<br>${esc(b.format.toUpperCase())} · ${esc(b.info)}</p>
+    `<p>${esc(b.author || (b.archive ? 'Author unverified' : ''))}<br>${esc(b.format.toUpperCase())} · ${esc(b.info)}</p>
  ${
    ok
-     ? `<p>${b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
- <p class="hint">Only download ${b.audio ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.audio ? 'Start torrent' : 'Download ebook'}</button>`
+     ? `<p>${b.archive ? `Internet Archive · ${esc(b.collection)} · ${b.trackCount} ${b.trackCount === 1 ? 'track' : 'tracks'}. Downloads directly to your library. Community uploads may be mislabeled or incomplete.` : b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
+ <p class="hint">Only download ${b.audio && !b.archive ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive ? 'Download audio' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
      : '<p>Choose a different edition. This format isn’t supported by the reader yet.</p>'
  }`,
   );
@@ -417,7 +420,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.1</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.2</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
   );
 }
 
@@ -754,6 +757,10 @@ document.addEventListener('click', async (e) => {
       break;
     case 'focus':
       $('q').focus();
+      break;
+    case 'catalog':
+      useArchive = id === 'archive';
+      search($('q').value);
       break;
     case 'source':
       audio = id === 'audio';

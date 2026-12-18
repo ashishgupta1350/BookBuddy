@@ -80,6 +80,36 @@ public class SearchChecks {
       audio.rank(match).strong && audio.rank(match).score > audio.rank(collection).score,
       "audio title"
     );
+    check(
+      ArchiveAudio.display("book_title_audio_ABCD0123_1777027694920").equals("Book Title"),
+      "normalize upload name"
+    );
+    JSONArray files = new JSONArray();
+    for (String name : List.of(
+      "chapter10.mp3",
+      "chapter2.mp3",
+      "chapter2.ogg",
+      "chapter2_64.mp3",
+      "private.mp3",
+      "../outside.mp3"
+    )) {
+      files.put(
+        new JSONObject()
+          .put("name", name)
+          .put("md5", "0123456789abcdef0123456789abcdef")
+          .put("size", "512")
+          .put("source", name.contains("_64") ? "derivative" : "original")
+          .put("private", name.equals("private.mp3"))
+      );
+    }
+    JSONObject meta = new JSONObject().put("files", files).put("metadata", new JSONObject());
+    JSONArray tracks = ArchiveAudio.select(meta);
+    check(
+      tracks.length() == 2 && tracks.getJSONObject(0).getString("name").equals("chapter2.mp3"),
+      "public original tracks in natural order"
+    );
+    meta.getJSONObject("metadata").put("access-restricted-item", "true");
+    check(ArchiveAudio.select(meta).length() == 0, "exclude restricted item");
     if (args.length > 0) {
       Document html = Jsoup.parse(new java.io.File(args[0]), "UTF-8", "https://audiobookbay.lu/");
       check(

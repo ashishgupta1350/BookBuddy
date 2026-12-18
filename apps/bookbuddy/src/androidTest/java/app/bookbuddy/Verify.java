@@ -48,11 +48,13 @@ public class Verify extends Instrumentation {
   }
 
   private String audioTitles;
+  private boolean archive;
 
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
     audioTitles = b == null ? null : b.getString("audioTitles");
+    archive = b != null && "archive".equals(b.getString("catalog"));
     start();
   }
 
@@ -62,15 +64,26 @@ public class Verify extends Instrumentation {
     if (audioTitles != null) {
       for (String title : audioTitles.split(",")) {
         try {
-          JSONArray rows = Catalog.searchPage(true, title, 1, "", false).getJSONArray("rows");
+          JSONObject batch = archive
+            ? ArchiveAudio.search(title, 1, "")
+            : Catalog.searchPage(true, title, 1, "", false);
+          JSONArray rows = batch.getJSONArray("rows");
           ArrayList<String> names = new ArrayList<>();
           for (int i = 0; i < rows.length(); i++) {
             JSONObject r = rows.getJSONObject(i);
             names.add(
-              r.optString("title") + " / " + r.optString("author") + " / " + r.optString("format")
+              r.optString("title") +
+                " / " +
+                r.optString("author") +
+                " / " +
+                r.optString("format") +
+                " / " +
+                r.optString("info") +
+                " / " +
+                r.optString("key")
             );
           }
-          result.putString(title, String.join(" | ", names));
+          result.putString(title, names.isEmpty() ? "NO MATCH" : String.join(" | ", names));
         } catch (Exception e) {
           result.putString(title, "ERROR " + e.getMessage());
         }

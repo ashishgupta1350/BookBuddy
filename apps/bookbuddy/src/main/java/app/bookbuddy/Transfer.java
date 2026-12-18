@@ -105,7 +105,11 @@ public class Transfer extends Service {
       row = Shelf.read(this, id);
       File dir = Shelf.dir(this, id);
       dir.mkdirs();
-      JSONArray files = row.getBoolean("audio") ? torrent(row, dir) : ebook(row, dir);
+      JSONArray files = row.optBoolean("archive")
+        ? archive(row, dir)
+        : row.getBoolean("audio")
+          ? torrent(row, dir)
+          : ebook(row, dir);
       check();
       Shelf.finish(this, row, files);
     } catch (Exception | LinkageError e) {
@@ -160,6 +164,83 @@ public class Transfer extends Service {
       throw new IOException("File did not match the catalog checksum. Try another edition.");
     }
     return new JSONArray().put(dest.getName());
+  }
+
+  JSONArray archive(JSONObject row, File dir) throws Exception {
+    String id = row.getString("identifier");
+    if (!ArchiveAudio.valid(id) || !row.getString("key").equals("ia:" + id)) throw new IOException(
+      "Invalid archive item"
+    );
+    progress(row, "Checking audio files…", -1);
+    JSONArray tracks = ArchiveAudio.select(ArchiveAudio.json("metadata/" + id));
+    long total = 0,
+      done = 0,
+      needed = 0;
+    for (int i = 0; i < tracks.length(); i++) {
+      JSONObject track = tracks.getJSONObject(i);
+      long size = track.getLong("size");
+      total = Math.addExact(total, size);
+      if (!new File(dir, trackName(i, track)).isFile()) needed = Math.addExact(needed, size);
+    }
+    if (
+      total == 0 || total != row.getLong("bytes") || tracks.length() != row.getInt("trackCount")
+    ) throw new IOException("Archive files changed. Remove this download and search again.");
+    if (needed > dir.getUsableSpace() - 50_000_000L) throw new IOException("Not enough free space");
+    JSONArray names = new JSONArray();
+    byte[] buf = new byte[65536];
+    for (int i = 0; i < tracks.length(); i++) {
+      check();
+      JSONObject track = tracks.getJSONObject(i);
+      String name = trackName(i, track);
+      File dest = new File(dir, name);
+      names.put(name);
+      long size = track.getLong("size");
+      if (dest.isFile() && dest.length() == size) {
+        done += size;
+        continue;
+      }
+      File temp = new File(dir, "track.part");
+      HttpsURLConnection c = Catalog.open(ArchiveAudio.url(id, track), null);
+      stream = c;
+      MessageDigest digest = MessageDigest.getInstance("MD5");
+      long received = 0;
+      try (InputStream in = c.getInputStream(); OutputStream out = new FileOutputStream(temp)) {
+        int n;
+        while ((n = in.read(buf)) != -1) {
+          check();
+          received += n;
+          if (received > size) throw new IOException("Unexpected file size");
+          out.write(buf, 0, n);
+          digest.update(buf, 0, n);
+          progress(
+            row,
+            "Internet Archive · Track " + (i + 1) + " of " + tracks.length(),
+            (int) (((done + received) * 100d) / total)
+          );
+        }
+      } finally {
+        stream = null;
+        c.disconnect();
+      }
+      String md5 = String.format(Locale.US, "%032x", new java.math.BigInteger(1, digest.digest()));
+      if (received != size || !md5.equalsIgnoreCase(track.getString("md5"))) {
+        temp.delete();
+        throw new IOException("Incomplete audio file. Retry this download.");
+      }
+      if (!temp.renameTo(dest)) throw new IOException("Cannot save audio track");
+      done += size;
+    }
+    return names;
+  }
+
+  private String trackName(int index, JSONObject track) throws Exception {
+    return (
+      String.format(Locale.US, "%03d", index + 1) +
+      "-" +
+      track.getString("md5") +
+      "." +
+      Catalog.ext(track.getString("name"))
+    );
   }
 
   JSONArray torrent(JSONObject row, File dir) throws Exception {

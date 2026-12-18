@@ -142,8 +142,14 @@ final class Catalog {
 
   static Document fetch(String path, boolean audio) throws Exception {
     String last = "";
+    Set<InetAddress> timedOut = new HashSet<>();
     for (String host : audio ? BAY : LIB) {
       try {
+        if (
+          audio &&
+          !timedOut.isEmpty() &&
+          timedOut.containsAll(Arrays.asList(InetAddress.getAllByName(host)))
+        ) continue;
         Document doc = html("https://" + host + path, null);
         if (audio) {
           if (
@@ -160,12 +166,17 @@ final class Catalog {
           doc.text().matches("(?is).*(no results|nothing found|0 files found).*")
         ) return doc;
         last = "Unrecognized search page";
+      } catch (SocketTimeoutException timeout) {
+        if (audio) try {
+          timedOut.addAll(Arrays.asList(InetAddress.getAllByName(host)));
+        } catch (UnknownHostException ignored) {}
+        last = "Timed out";
       } catch (Exception e) {
         last = e.getMessage();
       }
     }
     if (audio) throw new IOException(
-      "Couldn’t reach AudioBookBay. Availability is unknown. Retry later or try another network."
+      "AudioBookBay is unreachable. Try Internet Archive above or retry later."
     );
     throw new IOException("Catalog unavailable. Try again later. " + last);
   }
@@ -232,7 +243,10 @@ final class Catalog {
   static byte[] thumbnail(JSONObject hit) throws Exception {
     String host = hit.optString("host"),
       path = hit.optString("cover");
-    if (
+    if (hit.optBoolean("archive") && ArchiveAudio.valid(hit.optString("identifier"))) {
+      host = "archive.org";
+      path = "/services/img/" + hit.getString("identifier");
+    } else if (
       !LIB.contains(host) || !path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")
     ) throw new IOException();
     HttpsURLConnection c = open("https://" + host + path, "https://" + host + "/");

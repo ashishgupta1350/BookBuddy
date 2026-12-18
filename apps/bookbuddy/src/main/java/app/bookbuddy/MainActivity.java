@@ -163,14 +163,17 @@ public class MainActivity extends Activity {
     String id = r.optString("id");
     switch (r.getString("op")) {
       case "search":
-        JSONObject batch = Catalog.searchPage(
-          r.getBoolean("audio"),
-          r.getString("query"),
-          r.optInt("page", 1),
-          r.optString("terms", ""),
-          r.optBoolean("all", false),
-          r.optBoolean("author", false)
-        );
+        JSONObject batch =
+          r.getBoolean("audio") && r.optBoolean("archive", true)
+            ? ArchiveAudio.search(r.getString("query"), r.optInt("page", 1), r.optString("terms", ""))
+            : Catalog.searchPage(
+                r.getBoolean("audio"),
+                r.getString("query"),
+                r.optInt("page", 1),
+                r.optString("terms", ""),
+                r.optBoolean("all", false),
+                r.optBoolean("author", false)
+              );
         JSONArray a = batch.getJSONArray("rows");
         if (hits.size() > 1200) hits.clear();
         for (int i = 0; i < a.length(); i++) {
