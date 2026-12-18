@@ -5,64 +5,73 @@ import android.graphics.BitmapFactory;
 import java.io.*;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.StandardCopyOption;
-import java.util.Set;
 import javax.net.ssl.HttpsURLConnection;
+import org.json.JSONObject;
 
-// Only bundled recommendation IDs can fetch images. No reader data or search terms leave the app.
+// Only bundled identifiers and catalog records can generate network requests.
 final class ExploreCovers {
 
   private final Context context;
-  private volatile Set<String> allowed;
+  final CoverCache cache;
+  private JSONObject manifest;
 
-  ExploreCovers(Context context) {
+  ExploreCovers(Context context, int mb) {
     this.context = context.getApplicationContext();
+    cache = new CoverCache(new File(context.getCacheDir(), "jackets"), mb);
   }
 
-  private Set<String> ids() throws IOException {
-    if (allowed == null) {
-      try (InputStream input = context.getAssets().open("jackets.txt")) {
-        allowed = Set.copyOf(
-          java.util.Arrays.asList(
-            new String(input.readAllBytes(), StandardCharsets.UTF_8).split("\n")
-          )
-        );
+  private synchronized JSONObject edition(String id) throws Exception {
+    if (manifest == null) {
+      try (InputStream in = context.getAssets().open("jackets.txt")) {
+        manifest = new JSONObject(new String(in.readAllBytes(), StandardCharsets.UTF_8));
       }
     }
-    return allowed;
+    return manifest.getJSONObject(id);
   }
 
-  InputStream open(String id) throws IOException {
-    if (!id.matches("[1-9][0-9]{2,8}") || !ids().contains(id)) throw new IOException(
-      "Unknown cover"
-    );
-    File dir = new File(context.getCacheDir(), "jackets");
-    File file = new File(dir, id + ".jpg");
-    if (file.isFile()) {
-      try {
-        return new FileInputStream(file);
-      } catch (FileNotFoundException ignored) {
-        // Android can evict cache entries at any time.
-      }
-    }
-    byte[] data = fetch(id);
-    // A failed cache write should never prevent displaying a downloaded cover.
+  byte[] open(String id) throws Exception {
+    JSONObject item = edition(id);
+    byte[] data = cache.read(id);
+    if (data != null) return data;
     try {
-      Files.createDirectories(dir.toPath());
-      File tmp = File.createTempFile("art", ".tmp", dir);
-      try {
-        Files.write(tmp.toPath(), data);
-        Files.move(tmp.toPath(), file.toPath(), StandardCopyOption.ATOMIC_MOVE);
-      } finally {
-        tmp.delete();
-      }
-    } catch (IOException ignored) {}
-    return new ByteArrayInputStream(data);
+      data = google(item.getString("isbn"));
+    } catch (IOException missing) {
+      data = fetch("https://covers.openlibrary.org/b/id/" + id + "-M.jpg?default=false");
+    }
+    return cache.save(id, data);
   }
 
-  private static HttpsURLConnection connect(String id) throws IOException {
-    URL url = new URL("https://covers.openlibrary.org/b/id/" + id + "-M.jpg?default=false");
+  byte[] book(String id, JSONObject hit, DeviceBooks device) throws Exception {
+    byte[] data = cache.read(id);
+    if (data != null) return data;
+    if (device != null) return cache.save(id, device.thumbnail(id));
+    JSONObject row = Shelf.db(context).contains(id) ? Shelf.read(context, id) : hit;
+    if (row == null) throw new IOException("Unavailable");
+    if (row.optString("state").equals("ready")) {
+      try {
+        return cache.save(
+          id,
+          LocalCovers.thumbnail(Shelf.file(context, row, 0), row.getString("format"))
+        );
+      } catch (Exception unavailable) {
+        // Some editions don't embed art. Use catalog metadata if available.
+      }
+    }
+    if (row.has("isbn")) try {
+      return cache.save(id, google(row.getString("isbn")));
+    } catch (IOException unavailable) {}
+    return cache.save(id, Catalog.thumbnail(row));
+  }
+
+  private static byte[] google(String isbn) throws IOException {
+    if (!isbn.matches("97[89][0-9]{10}")) throw new IOException("Invalid ISBN");
+    return fetch(
+      "https://books.google.com/books/content?vid=ISBN" + isbn + "&printsec=frontcover&img=1&zoom=1"
+    );
+  }
+
+  private static HttpsURLConnection connect(String address) throws IOException {
+    URL url = new URL(address);
     // Many IDs redirect twice, first to a cover archive and then to its image host.
     for (int attempt = 0; attempt < 5; attempt++) {
       String host = url.getHost();
@@ -71,6 +80,8 @@ final class ExploreCovers {
         url.getUserInfo() != null ||
         (url.getPort() != -1 && url.getPort() != 443) ||
         !(
+          host.equals("books.google.com") ||
+          host.equals("books.googleusercontent.com") ||
           host.equals("covers.openlibrary.org") ||
           host.equals("archive.org") ||
           host.endsWith(".archive.org")
@@ -78,8 +89,8 @@ final class ExploreCovers {
       ) throw new IOException("Invalid cover address");
       HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
       c.setInstanceFollowRedirects(false);
-      c.setConnectTimeout(6000);
-      c.setReadTimeout(9000);
+      c.setConnectTimeout(2800);
+      c.setReadTimeout(4000);
       c.setRequestProperty(
         "User-Agent",
         "BookBuddy (https://github.com/ashishgupta1350/BookBuddy)"

@@ -38,6 +38,9 @@ public class SearchChecks {
   }
 
   public static void main(String[] args) throws Exception {
+    check("9780553418026".equals(Catalog.isbn("ISBN 978-0-553-41802-6")), "Cover ISBN");
+    check(Catalog.isbn("9780553418029") == null, "Bad cover checksum");
+    check(Catalog.isbn("https://covers.example/9780553418026123") == null, "Long ID");
     String article = row(1, "The Mom Test", "Journal", "Journal article", "pdf");
     String exact = row(2, "The Mom Test", "Fitzpatrick, Rob", "Book", "epub");
     JSONObject mom = new BookSearch("the mom test", true, path -> results(article + exact))

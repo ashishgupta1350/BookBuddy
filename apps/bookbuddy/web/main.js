@@ -1,3 +1,4 @@
+import { watchCovers, pickArt, bookArt, prefetch, forgetArt } from './covers.js';
 import { picks, genres, recommend, signals } from './explore.js';
 import { dayKey } from './reading.js';
 import { activity } from './activity.js';
@@ -157,6 +158,7 @@ const prefs = {
   tracking: true,
   celebrate: true,
   personalize: true,
+  coverBudget: 100,
 };
 const reading = activity({ prefs, modal, ico, btn, esc, $, call });
 function visible(b) {
@@ -236,9 +238,15 @@ async function cacheCover(book, id) {
 function cover(row, big = false) {
   const thumb = storage[row.id + 'cover'];
   if (thumb?.startsWith('data:image/jpeg;base64,'))
-    return '<img alt="" class="cover" style="padding:0" src="' + esc(thumb) + '">';
+    return (
+      '<img alt="" class="cover ' +
+      (big ? 'big' : '') +
+      '" style="padding:0" src="' +
+      esc(thumb) +
+      '">'
+    );
   const n = [...row.title].reduce((a, b) => a + b.charCodeAt(0), 0) % 6;
-  return `<div class="cover ${big ? 'big' : ''}" style="background:${['#204e54', '#925336', '#835267', '#34557c', '#506345', '#604b37'][n]}"><span class="crop">${esc(row.title)}</span>${ico(row.audio ? Headphones : [Mountain, Sun, Feather, Star, Flower2, BookOpen][n], 22)}${(row.cover || row.artId) && tab === 'discover' ? `<img class="art" loading="lazy" alt="" src="/cover/${row.artId || row.id}">` : ''}</div>`;
+  return `<div class="cover ${big ? 'big' : ''}" style="background:${['#204e54', '#925336', '#835267', '#34557c', '#506345', '#604b37'][n]}"><span class="crop">${esc(row.title)}</span>${ico(row.audio ? Headphones : [Mountain, Sun, Feather, Star, Flower2, BookOpen][n], 22)}${bookArt(row)}</div>`;
 }
 document.addEventListener(
   'load',
@@ -275,7 +283,7 @@ function groupBooks(rows) {
       });
     if (match) {
       match.editions.push(r);
-      if (!match.cover && r.cover) match.artId = r.id;
+      if (!match.cover && !match.isbn && (r.cover || r.isbn)) match.artId = r.id;
     } else groups.push({ ...r, main: title, words: author, editions: [r] });
   }
   return groups;
@@ -317,25 +325,15 @@ function row(r) {
  <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></div>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 
-// Restrict downloads to cards near the visible part of each horizontal shelf.
-const jackets = new IntersectionObserver(
-  (entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting || !target.isConnected) continue;
-      jackets.unobserve(target);
-      target.src = '/jacket/' + target.dataset.cover;
-    }
-  },
-  { rootMargin: '110px 0px' },
-);
-
 let genre = -1;
-function explore() {
-  const date = new Date(),
-    seed = dayKey(date);
+function recommendations() {
+  const date = new Date();
   const personal = prefs.tracking && prefs.personalize;
   const history = personal ? signals(reading.history, books, storage, date) : [];
-  const { forYou, tailored, shelves } = recommend(history, books, seed);
+  return { personal, ...recommend(history, books, dayKey(date)) };
+}
+function explore() {
+  const { personal, forYou, tailored, shelves } = recommendations();
   const cards = (list) =>
     list
       .map(
@@ -344,7 +342,7 @@ function explore() {
         ) => `<button class="pick" data-do="pickBook:${p.id}" aria-label="Find ${esc(p.title)} by ${esc(p.author)}">
  <span aria-hidden="true" class="jacket design${p.id % 4}" style="--jacket:${['#174944', '#913f30', '#2f4165', '#713957', '#4d5932', '#713e26', '#38315e'][p.id % 7]}">
  <span>${esc(p.title)}</span>${ico([Mountain, Feather, Sun, Star, Flower2, BookOpen][p.id % 6], 34)}
- <img class="art" alt="" decoding="async" data-cover="${p.coverId}"></span>
+ ${pickArt(p)}</span>
  <strong class="crop">${esc(p.title)}</strong><small class="crop">${esc(p.author)}</small></button>`,
       )
       .join('');
@@ -612,10 +610,10 @@ function transfers() {
 }
 function render() {
   if (current) return;
-  jackets.disconnect();
+
   app.innerHTML = `<main>${header()}${tab === 'explore' ? explore() : tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
   mini();
-  if (tab === 'explore') app.querySelectorAll('.jacket img').forEach((img) => jackets.observe(img));
+
   if (tab === 'device') bindDevice();
   if ($('libraryQuery'))
     $('libraryQuery').oninput = (e) => {
@@ -913,6 +911,8 @@ function settings() {
  ${toggle('semantic', Sparkles, 'Semantic search', 'Find books by describing a topic, like “building better habits”.')}
  ${toggle('suggestions', ListFilter, 'Autocomplete', 'Suggest titles and authors as you type.')}
  ${toggle('history', History, 'Recent searches', 'Save and show search history on this device.')}
+ <h3>Storage</h3>
+ <label class="row setting"><span class="fill"><strong>Book cover cache</strong><small>Keep recently viewed covers for offline use.</small></span><select id="coverBudget" aria-label="Cover cache size">${[25, 50, 100, 200].map((mb) => `<option value="${mb}" ${prefs.coverBudget === mb ? 'selected' : ''}>${mb} MB</option>`).join('')}</select></label>
  <button class="row" data-do="about">${ico(Info, 20)}<span class="fill">About BookBuddy</span>${ico(ChevronRight, 18)}</button></div>`,
   );
   sheet.scrollTop = 0;
@@ -920,6 +920,20 @@ function settings() {
 sheet.addEventListener('change', async (e) => {
   const input = e.target,
     key = input.dataset.pref;
+  if (input.id === 'coverBudget') {
+    input.disabled = true;
+    const mb = Number(input.value);
+    try {
+      await call('coverBudget', { mb });
+      prefs.coverBudget = mb;
+    } catch {
+      input.value = prefs.coverBudget;
+      toast('Could not save that setting');
+    } finally {
+      input.disabled = false;
+    }
+    return;
+  }
   if (!key) return;
   const enabled = input.checked;
   input.disabled = true;
@@ -960,7 +974,7 @@ sheet.addEventListener('change', async (e) => {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.10</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
+    `<p>Android preview · 0.1.11</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
@@ -1574,6 +1588,7 @@ document.addEventListener('click', async (e) => {
       delete storage[id];
       delete storage[id + 'pct'];
       delete storage[id + 'cover'];
+      forgetArt(id);
       delete storage[id + 'marks'];
       await refresh();
       break;
@@ -1768,7 +1783,8 @@ setInterval(async () => {
   }
 }, 900);
 async function start() {
-  const { preferences, journal } = await call('settings');
+  watchCovers();
+  const { preferences, journal, prefetch: unmetered } = await call('settings');
   Object.assign(prefs, preferences);
   reading.initialize(journal);
   appearance();
@@ -1783,6 +1799,13 @@ async function start() {
           refreshDevice();
       }, 20000);
     });
-  refresh();
+  await refresh();
+  if (unmetered)
+    setTimeout(() => {
+      if (!document.hidden && !current && tab === 'discover' && !query) {
+        const { forYou, shelves } = recommendations();
+        prefetch([...forYou.slice(0, 4), ...shelves[0].books.slice(0, 2)]);
+      }
+    }, 1200);
 }
 start();

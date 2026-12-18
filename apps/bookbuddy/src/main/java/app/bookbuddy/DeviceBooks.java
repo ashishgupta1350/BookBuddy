@@ -92,7 +92,10 @@ final class DeviceBooks {
         listed.put(id, Uri.parse(entry.getString("uri")));
         if (entry.optBoolean("canDelete")) writable.add(id);
       } else if (auto) {
-        automatic.put(id, new ScannedFile(new File(entry.getString("path")), entry.getString("key")));
+        automatic.put(
+          id,
+          new ScannedFile(new File(entry.getString("path")), entry.getString("key"))
+        );
       } else continue;
       JSONObject row = new JSONObject(entry.toString());
       row.remove("uri");
@@ -129,8 +132,11 @@ final class DeviceBooks {
         Uri directory = DocumentsContract.buildDocumentUriUsingTree(root, folder[0]);
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(root, folder[0]);
         try {
-          JSONArray contents = index.children(children.toString(), modified(directory), manual, () ->
-            readDocuments(children)
+          JSONArray contents = index.children(
+            children.toString(),
+            modified(directory),
+            manual,
+            () -> readDocuments(children)
           );
           for (int i = 0; i < contents.length() && scanned < LIMIT; i++, scanned++) {
             JSONObject entry = contents.getJSONObject(i);
@@ -224,10 +230,9 @@ final class DeviceBooks {
     if (Build.VERSION.SDK_INT >= 30) {
       StorageManager manager = context.getSystemService(StorageManager.class);
       for (StorageVolume volume : manager.getStorageVolumes()) {
-        if (!volume.isPrimary() && volume.getUuid() != null && volume.getDirectory() != null) roots.put(
-          volume.getUuid(),
-          volume.getDirectory()
-        );
+        if (
+          !volume.isPrimary() && volume.getUuid() != null && volume.getDirectory() != null
+        ) roots.put(volume.getUuid(), volume.getDirectory());
       }
     }
     int scanned = 0;
@@ -249,7 +254,9 @@ final class DeviceBooks {
           partial = true;
           continue;
         }
-        String folder = dir.equals(root) ? "Internal storage" : dir.getPath().substring(prefix.length());
+        String folder = dir.equals(root)
+          ? "Internal storage"
+          : dir.getPath().substring(prefix.length());
         boolean deletable = dir.canWrite();
         for (int i = 0; i < entries.length(); i++) {
           if (++scanned > LIMIT) return true;
@@ -312,6 +319,19 @@ final class DeviceBooks {
     return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
   }
 
+  byte[] thumbnail(String id) throws Exception {
+    ScannedFile item;
+    synchronized (this) {
+      item = autoEnabled() ? automatic.get(id) : null;
+    }
+    if (item == null) throw new IOException("No local file");
+    File file = item.file();
+    if (!file.isFile() || !file.getCanonicalFile().equals(file)) throw new IOException(
+      "Unavailable"
+    );
+    return LocalCovers.thumbnail(file, format(file.getName()));
+  }
+
   synchronized JSONObject open(String id) throws Exception {
     ScannedFile item = autoEnabled() ? automatic.get(id) : null;
     if (item != null) {
@@ -335,7 +355,9 @@ final class DeviceBooks {
       try {
         ScannedFile item = autoEnabled() ? automatic.get(id) : null;
         File file = item == null ? null : item.file();
-        if (file != null && file.isFile() && file.getCanonicalFile().equals(file) && file.delete()) {
+        if (
+          file != null && file.isFile() && file.getCanonicalFile().equals(file) && file.delete()
+        ) {
           automatic.remove(id);
           removed++;
         } else if (
@@ -399,8 +421,9 @@ final class DeviceBooks {
     String fmt = name == null ? "" : format(name);
     if (fmt.isEmpty()) throw new IOException("This file type is unsupported");
     boolean audio = Catalog.AUDIO.contains(fmt);
-    if (audio && !context.getSharedPreferences("settings", 0).getBoolean("audiobooks", true))
-      throw new IOException("Turn on Audiobooks in Settings to open audio files");
+    if (
+      audio && !context.getSharedPreferences("settings", 0).getBoolean("audiobooks", true)
+    ) throw new IOException("Turn on Audiobooks in Settings to open audio files");
     JSONObject row = Catalog.item(
       preview ? "preview:" + key : key,
       audio,
@@ -422,7 +445,9 @@ final class DeviceBooks {
       ) return prior;
     }
     File dir = preview ? Shelf.previewDir(context, id) : Shelf.dir(context, id);
-    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create the library file");
+    if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException(
+      "Cannot create the library file"
+    );
     File book = new File(dir, "book." + fmt);
     try {
       long size = 0,

@@ -33,6 +33,15 @@ final class Catalog {
   }
 
   private static HttpsURLConnection open(String src, String ref, boolean head) throws Exception {
+    return open(src, ref, head, false);
+  }
+
+  private static HttpsURLConnection open(
+    String src,
+    String ref,
+    boolean head,
+    boolean thumbnail
+  ) throws Exception {
     URL url = new URL(src);
     for (int n = 0; n < 6; n++) {
       if (
@@ -49,8 +58,8 @@ final class Catalog {
           addr.isMulticastAddress()
         ) throw new IOException("Local addresses are blocked");
       HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
-      c.setConnectTimeout(BAY.contains(url.getHost()) ? 5000 : 9000);
-      c.setReadTimeout(20000);
+      c.setConnectTimeout(thumbnail ? 3000 : BAY.contains(url.getHost()) ? 5000 : 9000);
+      c.setReadTimeout(thumbnail ? 4000 : 20000);
       c.setInstanceFollowRedirects(false);
       if (head) c.setRequestMethod("HEAD");
       c.setRequestProperty(
@@ -268,6 +277,21 @@ final class Catalog {
     return false;
   }
 
+  private static final Pattern ISBN = Pattern.compile(
+    "(?<![0-9])97[89](?:[ -]?[0-9]){10}(?![0-9])"
+  );
+
+  static String isbn(String text) {
+    Matcher matches = ISBN.matcher(text);
+    while (matches.find()) {
+      String digits = matches.group().replaceAll("[ -]", "");
+      int sum = 0;
+      for (int i = 0; i < 13; i++) sum += (digits.charAt(i) - '0') * (i % 2 == 0 ? 1 : 3);
+      if (sum % 10 == 0) return digits;
+    }
+    return null;
+  }
+
   static JSONArray lib(Document doc) throws Exception {
     JSONArray out = new JSONArray();
     Set<String> seen = new HashSet<>();
@@ -300,6 +324,8 @@ final class Catalog {
         .put("canRead", BOOK.contains(fmt))
         .put("article", nonBook(cell))
         .put("language", c.get(old ? 6 : 4).text());
+      String isbn = isbn(old ? c.get(5).text() : cell.text());
+      if (isbn != null) result.put("isbn", isbn);
       String path = thumb == null ? "" : thumb.attr("src");
       if (path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")) {
         result.put("cover", path);
@@ -319,7 +345,16 @@ final class Catalog {
     } else if (
       !LIB.contains(host) || !path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")
     ) throw new IOException();
-    HttpsURLConnection c = open("https://" + host + path, "https://" + host + "/");
+    try {
+      return fetchThumbnail(host, path);
+    } catch (IOException failed) {
+      if (!LIB.contains(host)) throw failed;
+      return fetchThumbnail(LIB.get((LIB.indexOf(host) + 1) % LIB.size()), path);
+    }
+  }
+
+  private static byte[] fetchThumbnail(String host, String path) throws Exception {
+    HttpsURLConnection c = open("https://" + host + path, "https://" + host + "/", false, true);
     try (
       InputStream in = c.getInputStream();
       ByteArrayOutputStream out = new ByteArrayOutputStream()

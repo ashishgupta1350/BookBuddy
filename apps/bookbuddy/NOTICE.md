@@ -1,3 +1,5 @@
+Standard Ebooks cover thumbnails are distributed under CC0. Source editions are listed in the packaged notices. Other bundled title designs were created for BookBuddy.
+
 BookBuddy for Android, modified December 2026. GNU AGPL v3.
 Semantic search includes a locally quantized version of minishlab/potion-base-8M (Model2Vec, MIT), revision bf8b056651a2c21b8d2565580b8569da283cab23. https://huggingface.co/minishlab/potion-base-8M
 Classic titles and subjects are adapted from Project Gutenberg's public catalog metadata. https://www.gutenberg.org/ebooks/offline_catalogs.html

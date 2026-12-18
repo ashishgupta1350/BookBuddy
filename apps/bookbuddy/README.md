@@ -1,10 +1,10 @@
-# BookBuddy 0.1.10 for Android
+# BookBuddy 0.1.11 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install [BookBuddy-0.1.10.apk](https://github.com/ashishgupta1350/BookBuddy/releases/download/v0.1.10/BookBuddy-0.1.10.apk) on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install [BookBuddy-0.1.11.apk](https://github.com/ashishgupta1350/BookBuddy/releases/download/v0.1.11/BookBuddy-0.1.11.apk) on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
 - The gear opens Settings. The default theme is light. Dark theme also changes the default ebook palette. You can still choose a reader palette separately. PDF page colors stay intact.
 - Audiobooks are on by default. Switching them off hides audio throughout the catalog, library, downloads and local browser. Saved files stay intact. An existing transfer or playing audiobook remains controllable.
@@ -28,7 +28,7 @@ Install [BookBuddy-0.1.10.apk](https://github.com/ashishgupta1350/BookBuddy/rele
 
 ## Network and privacy
 
-Explore loads cover thumbnails from the [Open Library Covers API](https://openlibrary.org/dev/docs/api/covers) as recommendations come into view. Requests use fixed numeric cover IDs. Reading activity and the library stay on your phone. Previously loaded thumbnails remain available offline until Android clears the cache. A title card appears while an image loads or if a cover is unavailable.
+Explore includes compressed WebP artwork for every pick. 21 editions use Standard Ebooks covers. The remaining 115 have original title designs while Google Books or [Open Library](https://openlibrary.org/dev/docs/api/covers) loads edition artwork by ISBN or cover ID. A few recommendations can load ahead on unmetered connections. Catalog requests use book identifiers. Local file paths and reading logs stay on the device. The shared thumbnail cache defaults to 100 MB and can be adjusted in Settings. Android may reclaim cached images at any time.
 
 Submitted search terms, alternate titles, topic matches and possible spelling or word-order corrections go to third-party catalogs for the selected book type. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
 
@@ -51,7 +51,7 @@ The result is `build/outputs/apk/release/BookBuddy-release.apk`. Running build.m
 
 ## Tests
 
-After running `node build.mjs`, run `node tests/smart-search.mjs` and `node tests/features.mjs` to check spelling, topic retrieval, recommendations, history, filtering, reading time and goals.
+After running `node build.mjs`, run `node tests/smart-search.mjs`, `node tests/features.mjs` and `node tests/covers.mjs` to check cover loading, spelling, topic retrieval, recommendations, history, filtering, reading time and goals.
 
 Use a disposable Android emulator. The test harness adds synthetic PDF and WAV entries to its app data and checks live AudioBookBay search and magnet extraction. For the torrent fixture, two sessions bind only to loopback with discovery disabled. No public audiobook swarm is joined. For a search-only run, pass `-e audioTitles "Title One,Title Two"` before the instrumentation component. The default searches every audiobook catalog. Add `-e catalog archive` or `-e catalog bay` to isolate those sources. Connection errors leave availability unknown. The standalone tests in `tests/SearchChecks.java` use a desktop JDK with jsoup and org.json on the classpath. Compile alongside Catalog.java, BookSearch.java, ArchiveAudio.java, AudioSources.java, and AudioSearch.java and run app.bookbuddy.SearchChecks.
 

@@ -7,7 +7,13 @@ mkdirSync(out, { recursive: true });
 await import('./build-context.mjs');
 await import('./build-subjects.mjs');
 const { picks } = await import('./web/explore.js');
-writeFileSync(out + 'jackets.txt', picks.map((p) => p.coverId).join('\n'));
+const jackets = JSON.parse(readFileSync('catalog/jackets.json', 'utf8'));
+mkdirSync(out + 'previews', { recursive: true });
+for (const { coverId } of picks) {
+  if (!jackets[coverId]) throw Error('Missing cover ' + coverId);
+  copyFileSync('catalog/jackets/' + coverId + '.webp', out + 'previews/' + coverId + '.webp');
+}
+writeFileSync(out + 'jackets.txt', JSON.stringify(jackets));
 copyFileSync('catalog/vectors.bin', out + 'vectors.bin');
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
 for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);
@@ -48,6 +54,9 @@ copyFileSync(
 );
 copyFileSync('../../LICENSE', out + 'license.txt');
 let notices = readFileSync('NOTICE.md', 'utf8');
+for (const { title, coverId } of picks) {
+  if (jackets[coverId].source) notices += '\n' + title + ' — ' + jackets[coverId].source;
+}
 for (const dep of [
   '../../packages/foliate-js',
   'node_modules/@fontsource/lora',

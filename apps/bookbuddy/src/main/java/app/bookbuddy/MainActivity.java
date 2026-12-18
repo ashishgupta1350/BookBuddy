@@ -25,7 +25,7 @@ public class MainActivity extends Activity {
   private boolean pageReady;
   private final ExecutorService pool = Executors.newFixedThreadPool(3);
   private final Map<String, JSONObject> hits = new ConcurrentHashMap<>();
-  private final android.util.LruCache<String, byte[]> covers = new android.util.LruCache<>(80);
+  private ExploreCovers jackets;
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
     s.setBlockNetworkLoads(true);
-    ExploreCovers jackets = new ExploreCovers(this);
+    jackets = new ExploreCovers(this,settings.getInt("coverBudget",100));
     view.setWebChromeClient(
       new WebChromeClient() {
         public boolean onConsoleMessage(ConsoleMessage m) {
@@ -107,19 +107,16 @@ public class MainActivity extends Activity {
               };
               return new WebResourceResponse(mime, "UTF-8", getAssets().open(p.substring(1)));
             }
-            if (p.startsWith("/jacket/")) {
-              return new WebResourceResponse("image/jpeg", null, jackets.open(p.substring(8)));
+            if (p.matches("/preview/[0-9]{3,9}")) {
+              return new WebResourceResponse("image/webp",null,getAssets().open("previews/"+p.substring(9)+".webp"));
             }
-            if (p.matches("/cover/[a-f0-9-]{36}")) {
-              String id = p.substring(7);
-              byte[] bytes = covers.get(id);
-              if (bytes == null) {
-                JSONObject hit = hits.get(id);
-                if (hit == null) throw new IOException();
-                bytes = Catalog.thumbnail(hit);
-                covers.put(id, bytes);
-              }
-              return new WebResourceResponse("image/jpeg", null, new ByteArrayInputStream(bytes));
+            if (p.matches("/jacket/[0-9]{3,9}")) {
+              return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(jackets.open(p.substring(8))));
+            }
+            if (p.matches("/(cover|local)/[a-f0-9-]{36}")) {
+              String id=p.substring(7);
+              byte[] bytes=jackets.book(id,hits.get(id),p.startsWith("/local/")?deviceBooks:null);
+              return new WebResourceResponse("image/jpeg",null,new ByteArrayInputStream(bytes));
             }
             if (p.matches("/book/[a-f0-9-]{36}(/\\d+)?")) {
               String[] parts = p.split("/");
@@ -136,7 +133,7 @@ public class MainActivity extends Activity {
               return new WebResourceResponse("application/octet-stream", null, new FileInputStream(f));
             }
           } catch (Exception e) {
-            android.util.Log.w("BookBuddy", "Read failed", e);
+            if (!p.matches("/(cover|local|jacket)/.*")) android.util.Log.w("BookBuddy", "Read failed", e);
           }
           return new WebResourceResponse(
             "text/plain",
@@ -176,6 +173,7 @@ public class MainActivity extends Activity {
             Set.of(
               "search",
               "delete",
+              "coverBudget",
               "deviceList",
               "deviceCached",
               "deviceOpen",
@@ -222,11 +220,18 @@ public class MainActivity extends Activity {
       case "settings":
         return new JSONObject()
           .put("preferences", new JSONObject(settings.getAll()))
+          .put("prefetch",!getSystemService(android.net.ConnectivityManager.class).isActiveNetworkMetered())
           .put("journal", new JSONObject(getSharedPreferences("journal", 0).getAll()));
       case "reading":
         if (!id.matches("goalMinutes|read:\\d{4}-\\d{2}-\\d{2}"))
           throw new IOException("Invalid reading date");
         getSharedPreferences("journal", 0).edit().putString(id, r.getString("value")).apply();
+        break;
+      case "coverBudget":
+        int mb=r.getInt("mb");
+        if (!Set.of(25,50,100,200).contains(mb)) throw new IOException("Unknown cache size");
+        jackets.cache.budget(mb);
+        settings.edit().putInt("coverBudget",mb).apply();
         break;
       case "preference":
         if (!Set.of("dark", "semantic", "audiobooks", "history", "suggestions", "tracking", "celebrate", "personalize").contains(id))
@@ -274,6 +279,7 @@ public class MainActivity extends Activity {
           id.equals(Transfer.active) || id.equals(Player.status().optString("id"))
         ) throw new IOException("Stop playback or pause the transfer first");
         Shelf.erase(Shelf.dir(this, id));
+        jackets.cache.remove(id);
         Shelf.db(this).edit().remove(id).apply();
         getSharedPreferences("progress", 0)
           .edit()
@@ -294,7 +300,10 @@ public class MainActivity extends Activity {
       case "deviceOpen":
         return deviceBooks.open(id);
       case "deviceDelete":
-        return deviceBooks.remove(r.getJSONArray("ids"));
+        JSONArray ids=r.getJSONArray("ids");
+        JSONObject deleted=deviceBooks.remove(ids);
+        for(int i=0;i<ids.length();i++) jackets.cache.remove(ids.getString(i));
+        return deleted;
       case "deviceAuto":
         if (!r.getBoolean("enabled")) {
           deviceBooks.setAuto(false);
