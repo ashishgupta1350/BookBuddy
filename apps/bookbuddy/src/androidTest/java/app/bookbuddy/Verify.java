@@ -49,18 +49,96 @@ public class Verify extends Instrumentation {
 
   private String audioTitles;
   private String catalog;
+  private boolean deviceCheck;
 
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
     audioTitles = b == null ? null : b.getString("audioTitles");
     catalog = b == null ? "all" : b.getString("catalog", "all");
+    deviceCheck = b != null && "true".equals(b.getString("deviceCheck"));
     start();
+  }
+
+  private void verifyDevice(Bundle result) throws Exception {
+    Context context = getTargetContext();
+    DeviceBooks device = new DeviceBooks(context);
+    if (!device.permission()) throw new IOException("Test emulator needs storage permission");
+    device.setAuto(true);
+    File folder = new File(
+      Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS),
+      "BookBuddy-index-" + UUID.randomUUID()
+    );
+    if (!folder.mkdirs()) throw new IOException("Cannot create test folder");
+    File sample = new File(folder, "Sample Book.pdf");
+    JSONObject preview = null,
+      saved = null;
+    try {
+      device.list(false);
+      int unchanged = device.list(false).getInt("foldersRead");
+      if (unchanged != 0) throw new IOException("Unchanged folders reread: " + unchanged);
+      PdfDocument pdf = new PdfDocument();
+      PdfDocument.Page page = pdf.startPage(new PdfDocument.PageInfo.Builder(300, 400, 1).create());
+      pdf.finishPage(page);
+      try (FileOutputStream out = new FileOutputStream(sample)) {
+        pdf.writeTo(out);
+      } finally {
+        pdf.close();
+      }
+      int changed = device.list(false).getInt("foldersRead");
+      if (changed != 1) throw new IOException("Expected one changed folder but read " + changed);
+      DeviceBooks restored = new DeviceBooks(context);
+      JSONArray rows = restored.cached().getJSONArray("rows");
+      String id = null;
+      for (int i = 0; i < rows.length(); i++) {
+        JSONObject row = rows.getJSONObject(i);
+        if (row.getString("folder").endsWith(folder.getName())) id = row.getString("id");
+      }
+      if (id == null) throw new IOException("New file missing from saved index");
+      int before = Shelf.list(context).length();
+      preview = restored.open(id);
+      if (
+        !preview.optBoolean("preview") || Shelf.list(context).length() != before
+      ) throw new IOException("Preview added a library item");
+      saved = restored.savePreview(preview.getString("id"));
+      if (Shelf.list(context).length() != before + 1) throw new IOException(
+        "Explicit import missing from Library"
+      );
+      if (!sample.delete()) throw new IOException("Cannot remove test file");
+      JSONArray after = restored.list(false).getJSONArray("rows");
+      for (int i = 0; i < after.length(); i++) {
+        if (after.getJSONObject(i).getString("id").equals(id)) throw new IOException(
+          "Deleted file remains in index"
+        );
+      }
+      result.putString(
+        "device",
+        "PASS · unchanged folders reused, one changed folder read, index restored, preview stayed out of Library, explicit import saved"
+      );
+    } finally {
+      if (preview != null) Shelf.closePreview(context, preview.getString("id"));
+      if (saved != null) {
+        Shelf.erase(Shelf.dir(context, saved.getString("id")));
+        Shelf.db(context).edit().remove(saved.getString("id")).apply();
+      }
+      sample.delete();
+      folder.delete();
+    }
   }
 
   @Override
   public void onStart() {
     Bundle result = new Bundle();
+    if (deviceCheck) {
+      try {
+        verifyDevice(result);
+        finish(Activity.RESULT_OK, result);
+      } catch (Exception e) {
+        result.putString("device", e.toString());
+        finish(Activity.RESULT_CANCELED, result);
+      }
+      return;
+    }
     if (audioTitles != null) {
       for (String title : audioTitles.split(",")) {
         try {

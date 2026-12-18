@@ -70,7 +70,7 @@ public class MainActivity extends Activity {
           if (pendingBook != null) {
             Uri next = pendingBook;
             pendingBook = null;
-            openUri(next);
+            openUri(next, false);
           }
         }
 
@@ -160,7 +160,16 @@ public class MainActivity extends Activity {
             });
           };
           if (
-            Set.of("search", "delete", "deviceList", "deviceOpen", "deviceDelete").contains(op)
+            Set.of(
+              "search",
+              "delete",
+              "deviceList",
+              "deviceCached",
+              "deviceOpen",
+              "deviceDelete",
+              "savePreview",
+              "closePreview"
+            ).contains(op)
           ) pool.execute(task);
           else task.run();
         } catch (JSONException ignored) {}
@@ -225,7 +234,15 @@ public class MainActivity extends Activity {
           .apply();
         break;
       case "deviceList":
-        return deviceBooks.list();
+        return deviceBooks.list(r.optBoolean("manual"));
+      case "deviceCached":
+        return deviceBooks.cached();
+      case "savePreview":
+        return deviceBooks.savePreview(id);
+      case "closePreview":
+        JSONObject preview = Shelf.preview(id);
+        if (preview != null && !preview.optBoolean("audio")) Shelf.closePreview(this, id);
+        break;
       case "deviceOpen":
         return deviceBooks.open(id);
       case "deviceDelete":
@@ -324,10 +341,12 @@ public class MainActivity extends Activity {
     });
   }
 
-  private void openUri(Uri uri) {
+  private void openUri(Uri uri, boolean save) {
     pool.execute(() -> {
       try {
-        script("window.imported(" + deviceBooks.importBook(uri) + ")");
+        script(
+          "window." + (save ? "imported" : "opened") + "(" + deviceBooks.importBook(uri, !save) + ")"
+        );
       } catch (Exception e) {
         script(
           "window.importFailed(" +
@@ -343,7 +362,7 @@ public class MainActivity extends Activity {
     super.onNewIntent(intent);
     setIntent(intent);
     if (intent.getData() == null) return;
-    if (pageReady) openUri(intent.getData());
+    if (pageReady) openUri(intent.getData(), false);
     else pendingBook = intent.getData();
   }
 
@@ -356,7 +375,7 @@ public class MainActivity extends Activity {
     }
     if (result != RESULT_OK || data == null || data.getData() == null) return;
     if (code == 7) {
-      openUri(data.getData());
+      openUri(data.getData(), true);
       return;
     }
     if (code == 8) try {

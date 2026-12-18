@@ -13,13 +13,33 @@ import org.json.*;
 
 final class Shelf {
 
+  private static final Map<String, JSONObject> PREVIEWS = new java.util.concurrent.ConcurrentHashMap<>();
+
+  static JSONObject preview(String id) {
+    return PREVIEWS.get(id);
+  }
+
+  static File previewDir(Context c, String id) throws IOException {
+    if (!id.matches("[a-f0-9-]{36}")) throw new IOException("Invalid ID");
+    return new File(new File(c.getCacheDir(), "local-previews"), id);
+  }
+
+  static void closePreview(Context c, String id) throws IOException {
+    PREVIEWS.remove(id);
+    erase(previewDir(c, id));
+  }
+
   static SharedPreferences db(Context c) {
     return c.getSharedPreferences("shelf", 0);
   }
 
   static JSONObject read(Context c, String id) throws Exception {
     String s = db(c).getString(id, null);
-    if (s == null) throw new IOException("Book is no longer in the library");
+    if (s == null) {
+      JSONObject preview = PREVIEWS.get(id);
+      if (preview != null) return preview;
+      throw new IOException("Book is no longer available");
+    }
     return new JSONObject(s);
   }
 
@@ -53,7 +73,11 @@ final class Shelf {
   }
 
   static File file(Context c, JSONObject row, int idx) throws Exception {
-    return child(dir(c, row.getString("id")), row.getJSONArray("files").getString(idx));
+    String id = row.getString("id");
+    return child(
+      row.optBoolean("preview") ? previewDir(c, id) : dir(c, id),
+      row.getJSONArray("files").getString(idx)
+    );
   }
 
   static void erase(File root) throws IOException {
@@ -131,7 +155,8 @@ final class Shelf {
       .put("pct", 100)
       .put("detail", "Saved offline")
       .put("date", System.currentTimeMillis());
-    put(c, row);
+    if (row.optBoolean("preview")) PREVIEWS.put(row.getString("id"), row);
+    else put(c, row);
   }
 
   static Notification.Builder notice(Context c, String channel, String title) {

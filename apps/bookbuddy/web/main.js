@@ -289,9 +289,17 @@ let local = { rows: [], folders: [] },
   localFilter = 'all',
   localBusy = false,
   selecting = false,
-  deviceLimit = 100;
+  deviceLimit = 100,
+  booksOnly = storage.deviceBooksOnly !== '0';
 const selected = new Set();
 
+function looksLikeBook(b) {
+  if (!['pdf', 'mp3', 'm4a', 'aac', 'ogg', 'opus', 'flac', 'wav'].includes(b.format)) return true;
+  const terms = (b.title + ' ' + b.folder).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
+  return /\b(audio\s?books?|e\s?books?|books?|novels?|graphic novels?|reading library|textbooks?|book series|unabridged|abridged|narrated|chapters?)\b/.test(
+    terms,
+  );
+}
 function device() {
   const formats = [...new Set(local.rows.map((b) => b.format))].sort();
   return `<div class="between"><h1>On device</h1><button class="text" data-do="folder">${ico(Plus, 17)} Add folder</button></div>
@@ -299,7 +307,9 @@ function device() {
   <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : local.auto ? 'You can also add a folder.' : 'Choose a folder to find ebooks and audio files on this device.'}</p>
   ${
     local.folders.length || local.auto
-      ? `<div class="device-filters"><input id="localQuery" type="search" placeholder="Search files" aria-label="Search files" value="${esc(localQuery)}"><select id="localType" aria-label="File format"><option value="all">All formats</option>${formats.map((f) => `<option ${f === localFilter ? 'selected' : ''} value="${esc(f)}">${esc(f.toUpperCase())}</option>`).join('')}</select></div>
+      ? `<div class="chips"><button class="${booksOnly ? 'chosen' : ''}" data-do="fileScope:books" aria-pressed="${booksOnly}">Books only</button><button class="${booksOnly ? '' : 'chosen'}" data-do="fileScope:all" aria-pressed="${!booksOnly}">All files</button></div>
+  <p class="hint">${booksOnly ? 'PDFs and audio appear here when their names or folders suggest books. M4B audiobooks are always included.' : ''}</p>
+  <div class="device-filters"><input id="localQuery" type="search" placeholder="Search files" aria-label="Search files" value="${esc(localQuery)}"><select id="localType" aria-label="File format"><option value="all">All formats</option>${formats.map((f) => `<option ${f === localFilter ? 'selected' : ''} value="${esc(f)}">${esc(f.toUpperCase())}</option>`).join('')}</select></div>
   <div class="between"><button class="text" data-do="selectFiles">${selecting ? 'Done' : 'Select files'}</button><button class="text" data-do="refreshFiles">Refresh</button></div>`
       : ''
   }
@@ -311,6 +321,7 @@ function renderDeviceRows() {
   const query = localQuery.toLowerCase().trim();
   const rows = local.rows.filter(
     (b) =>
+      (!booksOnly || looksLikeBook(b)) &&
       (localFilter === 'all' || b.format === localFilter) &&
       (b.title + ' ' + b.folder).toLowerCase().includes(query),
   );
@@ -354,21 +365,51 @@ function bindDevice() {
     };
 }
 
-async function refreshDevice() {
-  if (localBusy) return;
+function showDevice(data) {
+  const next = {
+    rows: data.rows.sort((a, b) => a.title.localeCompare(b.title)),
+    folders: data.folders,
+    auto: data.auto,
+    partial: data.partial,
+  };
+  if (JSON.stringify(local) === JSON.stringify(next)) {
+    renderDeviceRows();
+    return;
+  }
+  const searchFocused = document.activeElement === $('localQuery');
+  const caret = searchFocused ? $('localQuery').selectionStart : null;
+  local = next;
+  if (localFilter !== 'all' && !local.rows.some((b) => b.format === localFilter)) localFilter = 'all';
+  const removable = new Set(local.rows.filter((b) => b.canDelete).map((b) => b.id));
+  for (const id of selected) if (!removable.has(id)) selected.delete(id);
+  if (tab === 'device' && !current) {
+    render();
+    if (searchFocused && $('localQuery')) {
+      $('localQuery').focus({ preventScroll: true });
+      if (caret !== null) $('localQuery').setSelectionRange(caret, caret);
+    }
+  }
+}
+let syncAgain = false;
+async function refreshDevice(manual = false) {
+  if (localBusy) {
+    if (manual) syncAgain = true;
+    return;
+  }
   localBusy = true;
-  renderDeviceRows();
+  if (manual) renderDeviceRows();
   try {
-    local = await call('deviceList');
-    local.rows.sort((a, b) => a.title.localeCompare(b.title));
-    if (localFilter !== 'all' && !local.rows.some((b) => b.format === localFilter)) localFilter = 'all';
-    const deletable = new Set(local.rows.filter((b) => b.canDelete).map((b) => b.id));
-    for (const id of selected) if (!deletable.has(id)) selected.delete(id);
+    const result = await call('deviceList', { manual });
+    localBusy = false;
+    showDevice(result);
   } catch (e) {
-    toast(e.message);
+    if (manual) toast(e.message);
   } finally {
     localBusy = false;
-    if (tab === 'device') render();
+    if (syncAgain) {
+      syncAgain = false;
+      void refreshDevice(true);
+    }
   }
 }
 
@@ -443,7 +484,7 @@ function render() {
 function mini() {
   if (!$('mini')) return;
   app.classList.toggle('listening', !!playing.id);
-  const b = playing.streaming ? playing.book : record(playing.id);
+  const b = playing.book || record(playing.id);
   $('mini').innerHTML = b
     ? `<div class="mini"><button class="fill" data-do="resumePlayer">${ico(Headphones)}<strong>${esc(b.title)}</strong></button>${btn('toggle', playing.wantPlay ? Pause : Play, 'Play or pause', 'flat')}${btn('stop', X, 'Stop audio', 'flat')}</div>`
     : '';
@@ -536,7 +577,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.4</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.5</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
   );
 }
 
@@ -599,6 +640,8 @@ function turn(n) {
   else if (current.pages) pdf(pdfPage + n);
 }
 function closeBook() {
+  const prior = current;
+  if (prior?.preview && !prior.audio) void call('closePreview', { id: prior.id });
   if (view) {
     view.close();
     view.book?.destroy?.();
@@ -620,7 +663,7 @@ async function openBook(b) {
     return;
   }
   const fixed = b.format === 'pdf';
-  app.innerHTML = `<div id="reader" class="reader"><div class="bar topbar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('find', Search, 'Find in book') + btn('font', Type, 'Appearance')}${btn('marks', Bookmark, 'Bookmarks')}${fixed ? '' : btn('contents', List, 'Contents')}</div>
+  app.innerHTML = `<div id="reader" class="reader"><div class="bar topbar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('find', Search, 'Find in book') + btn('font', Type, 'Appearance')}${b.preview ? btn('savePreview', BookmarkPlus, 'Add to Library') : btn('marks', Bookmark, 'Bookmarks')}${fixed ? '' : btn('contents', List, 'Contents')}</div>
  <div id="pages"><div class="empty"><div class="load"></div></div></div>
  <div class="readingInfo"><span id="chapter"></span><span id="quietPct"></span></div>
  <div class="bar bottomBar">${btn('previous', ChevronLeft, 'Previous page')}<input id="seek" aria-label="Reading position" type="range" min="0" max="100" step=".1"><span id="progress"></span>${btn('forward', ChevronRight, 'Next page')}</div></div>`;
@@ -845,7 +888,7 @@ async function player(b) {
   <div><small id="filename" role="status"></small><input aria-label="Listening position" id="tracktime" type="range" min="0" max="0" step="0.1"><div class="between"><small id="elapsed"></small><small id="audioLength"></small></div></div>
   <div class="line transport" id="transport">${btn('skip:-1', SkipBack, 'Previous track', 'flat')}<button data-do="jump:-15">${ico(RotateCcw, 17)}15</button><button class="play" aria-label="Play or pause" id="playIcon" data-do="toggle"></button><button data-do="jump:30">30${ico(RotateCw, 17)}</button>${btn('skip:1', SkipForward, 'Next track', 'flat')}</div>
   <div class="between"><button class="round" id="rate" data-do="speed"></button><small>${b.stream ? 'Streaming' : 'Offline'}</small>${btn('stop', StopCircle, 'Stop playback')}</div>
-  ${b.stream ? `<button class="wide cta secondary" id="saveStream" data-do="download:${b.id}">Download for offline</button>` : ''}</div>`;
+  ${b.stream ? `<button class="wide cta secondary" id="saveStream" data-do="download:${b.id}">Download for offline</button>` : b.preview ? `<button class="wide cta secondary" data-do="savePreview">Add to Library</button>` : ''}</div>`;
   $('tracktime').oninput = () => {
     dragging = true;
   };
@@ -873,14 +916,19 @@ window.imported = async (b) => {
   await refresh();
   await openBook(record(b.id) || b);
 };
+window.opened = async (b) => {
+  if (current) closeBook();
+  sheet.close();
+  await openBook(b);
+};
 window.importFailed = toast;
 window.autoChanged = (allowed) => {
   if (!allowed) toast('Automatic scan needs Android file access');
-  refreshDevice();
+  refreshDevice(true);
 };
 window.folderChanged = () => {
   go('device');
-  refreshDevice();
+  refreshDevice(true);
 };
 document.addEventListener('click', async (e) => {
   const target = e.target.closest('[data-do]');
@@ -910,19 +958,44 @@ document.addEventListener('click', async (e) => {
       );
       break;
     case 'autoOn':
-      if (await call('deviceAuto', { enabled: true })) await refreshDevice();
+      if (await call('deviceAuto', { enabled: true })) await refreshDevice(true);
       break;
     case 'autoOff':
       await call('deviceAuto', { enabled: false });
       selecting = false;
       selected.clear();
-      await refreshDevice();
+      await refreshDevice(true);
       break;
     case 'folder':
       await call('chooseFolder');
       break;
+    case 'fileScope':
+      booksOnly = id === 'books';
+      storage.deviceBooksOnly = booksOnly ? '1' : '0';
+      deviceLimit = 100;
+      selecting = false;
+      selected.clear();
+      render();
+      break;
+    case 'savePreview': {
+      const old = current;
+      if (!old?.preview) break;
+      target.disabled = true;
+      try {
+        const item = await call('savePreview', { id: old.id });
+        if (storage[old.id]) storage[item.id] = storage[old.id];
+        for (const suffix of ['pct', 'cover'])
+          if (storage[old.id + suffix]) storage[item.id + suffix] = storage[old.id + suffix];
+        await refresh();
+        toast('Added to Library');
+      } catch (e) {
+        target.disabled = false;
+        throw e;
+      }
+      break;
+    }
     case 'refreshFiles':
-      await refreshDevice();
+      await refreshDevice(true);
       break;
     case 'moreFiles':
       deviceLimit += 100;
@@ -941,7 +1014,7 @@ document.addEventListener('click', async (e) => {
     case 'openFile': {
       target.disabled = true;
       try {
-        await window.imported(await call('deviceOpen', { id }));
+        await window.opened(await call('deviceOpen', { id }));
       } finally {
         target.disabled = false;
       }
@@ -957,7 +1030,7 @@ document.addEventListener('click', async (e) => {
       const outcome = await call('deviceDelete', { ids: [...selected] });
       selected.clear();
       selecting = false;
-      await refreshDevice();
+      await refreshDevice(true);
       toast(
         outcome.removed +
           ' deleted' +
@@ -967,7 +1040,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'tab':
       go(id);
-      if (id === 'device') refreshDevice();
+
       break;
     case 'about':
       about();
@@ -1041,7 +1114,9 @@ document.addEventListener('click', async (e) => {
       render();
       break;
     case 'resumePlayer': {
-      const item = playing.streaming ? { ...playing.book, stream: true } : record(playing.id);
+      const item = playing.streaming
+        ? { ...playing.book, stream: true }
+        : playing.book || record(playing.id);
       if (item) await openBook(item);
       break;
     }
@@ -1219,4 +1294,13 @@ setInterval(async () => {
       render();
   }
 }, 900);
+call('deviceCached')
+  .then(showDevice)
+  .catch(() => {})
+  .finally(() => {
+    setTimeout(() => refreshDevice(), 1500);
+    setInterval(() => {
+      if (tab === 'device' && !current && !document.hidden && !sheet.open && !selecting) refreshDevice();
+    }, 20000);
+  });
 refresh();

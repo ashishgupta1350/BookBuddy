@@ -1,10 +1,10 @@
-# BookBuddy 0.1.4 for Android
+# BookBuddy 0.1.5 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install BookBuddy-0.1.4.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install BookBuddy-0.1.5.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
 - Books is the default LibGen search. Author restricts the query to the author field. All LibGen includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
 - Open a saved EPUB and tap the center to hide or reveal controls. Use the text menu for typeface, size, color, spacing, margins, alignment and page or scroll mode. Use the magnifier for in-book search, the bookmark icon to save or revisit a position, and the list for chapters. PDF controls support swiping, bookmarks, page navigation and zoom.
@@ -12,7 +12,8 @@ Install BookBuddy-0.1.4.apk on Android 9 or higher with an up-to-date Android Sy
 
 - Editions with direct audio show Play now and Download for offline. The player keeps a stream running when hidden or in the background. The mini player can reopen it, and the full player can start an offline download while listening. Stream seeking uses the current track. AudioBookBay magnet listings require a download.
 - Downloads can show all transfers, ebooks, or audiobooks. Playback supports speed changes, seeking, track navigation and background playback. Track boundaries follow files. An M4B with internal chapters currently appears as one track.
-- On device can find ebooks and audio in shared storage automatically after you grant Android file access. Add folder limits browsing to folders you choose. Search by file name or filter by format. Opening a file saves a copy in Library. Select files in On device to delete the originals when Android grants write access. Remove from library deletes BookBuddy's copy. The plus button also opens an individual file from Android's picker.
+- On device can find ebooks and audio in shared storage automatically after you grant Android file access. Add folder limits browsing to folders you choose. The tab opens from a saved index. Background sync reuses unchanged shared-storage folders. Some document providers do not report folder timestamps, so their listings refresh periodically or when you tap Refresh. Books only uses format and names to hide likely documents and music. All files shows every supported file.
+- Opening a local file from On device or another app previews it. Use Add to Library to save a copy. The plus button explicitly imports a file. Downloads go to Library after they complete. Select files in On device to delete originals where Android grants write access. Remove from library deletes BookBuddy's copy.
 - One transfer runs at a time. Paused ebooks restart and torrents recheck local pieces on resume. No progress for five minutes stops a torrent until you retry. The ebook transfer cap is 512 MiB. Very large books may exceed the device's memory. This release does not unpack audiobook archives, remove DRM or support every catalog file type.
 
 ## Network and privacy

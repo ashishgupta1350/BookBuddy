@@ -379,6 +379,6 @@ public class Player extends Service {
       .put("wantPlay", p.wantPlay)
       .put("error", p.error)
       .put("streaming", p.streaming)
-      .put("book", p.streaming ? p.book : JSONObject.NULL);
+      .put("book", p.streaming || p.book.optBoolean("preview") ? p.book : JSONObject.NULL);
   }
 }

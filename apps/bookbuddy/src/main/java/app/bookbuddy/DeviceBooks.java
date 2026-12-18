@@ -20,6 +20,7 @@ final class DeviceBooks {
 
   private final Context context;
   private final ContentResolver resolver;
+  private final FolderIndex index;
   private final Map<String, Uri> listed = new java.util.concurrent.ConcurrentHashMap<>();
   private final Set<String> writable = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -31,6 +32,7 @@ final class DeviceBooks {
   DeviceBooks(Context context) {
     this.context = context;
     resolver = context.getContentResolver();
+    index = new FolderIndex(context.getFilesDir());
   }
 
   boolean permission() {
@@ -67,89 +69,156 @@ final class DeviceBooks {
     return UUID.nameUUIDFromBytes(key(uri).getBytes(StandardCharsets.UTF_8)).toString();
   }
 
-  synchronized JSONObject list() throws Exception {
+  synchronized JSONObject cached() throws Exception {
+    JSONObject saved = index.snapshot();
+    if (saved == null) return new JSONObject()
+      .put("rows", new JSONArray())
+      .put("folders", new JSONArray())
+      .put("auto", autoEnabled());
+    return restore(saved);
+  }
+
+  private JSONObject restore(JSONObject saved) throws Exception {
+    JSONArray rows = new JSONArray(),
+      entries = saved.getJSONArray("rows");
+    boolean auto = autoEnabled();
+    listed.clear();
+    writable.clear();
+    automatic.clear();
+    for (int i = 0; i < entries.length(); i++) {
+      JSONObject entry = entries.getJSONObject(i);
+      String id = entry.getString("id");
+      if (entry.has("uri")) {
+        listed.put(id, Uri.parse(entry.getString("uri")));
+        if (entry.optBoolean("canDelete")) writable.add(id);
+      } else if (auto) {
+        automatic.put(id, new ScannedFile(new File(entry.getString("path")), entry.getString("key")));
+      } else continue;
+      JSONObject row = new JSONObject(entry.toString());
+      row.remove("uri");
+      row.remove("path");
+      row.remove("key");
+      rows.put(row);
+    }
+    return new JSONObject()
+      .put("rows", rows)
+      .put("folders", saved.getJSONArray("folders"))
+      .put("partial", saved.optBoolean("partial"))
+      .put("auto", auto);
+  }
+
+  synchronized JSONObject list(boolean manual) throws Exception {
+    index.begin();
     JSONArray books = new JSONArray(),
       folders = new JSONArray();
-    Map<String, Uri> uris = new HashMap<>();
-    Set<String> deletable = new HashSet<>();
+    Set<String> ids = new HashSet<>();
     int scanned = 0;
     boolean partial = false;
     for (UriPermission permission : resolver.getPersistedUriPermissions()) {
       Uri root = permission.getUri();
       if (!permission.isReadPermission() || !DocumentsContract.isTreeUri(root)) continue;
-      String doc = DocumentsContract.getTreeDocumentId(root);
-      String rootName = doc.substring(doc.lastIndexOf('/') + 1);
+      String document = DocumentsContract.getTreeDocumentId(root);
+      String rootName = document.substring(document.lastIndexOf('/') + 1);
       folders.put(rootName);
       ArrayDeque<String[]> queue = new ArrayDeque<>();
       Set<String> visited = new HashSet<>();
-      queue.add(new String[] { doc, rootName });
+      queue.add(new String[] { document, rootName });
       while (!queue.isEmpty() && scanned < LIMIT) {
         String[] folder = queue.removeFirst();
         if (!visited.add(folder[0])) continue;
+        Uri directory = DocumentsContract.buildDocumentUriUsingTree(root, folder[0]);
         Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(root, folder[0]);
-        try (
-          Cursor cursor = resolver.query(
-            children,
-            new String[] {
-              Document.COLUMN_DOCUMENT_ID,
-              Document.COLUMN_DISPLAY_NAME,
-              Document.COLUMN_MIME_TYPE,
-              Document.COLUMN_FLAGS,
-              Document.COLUMN_SIZE,
-            },
-            null,
-            null,
-            null
-          )
-        ) {
-          while (cursor != null && scanned < LIMIT && cursor.moveToNext()) {
-            scanned++;
-            String child = cursor.getString(0),
-              name = cursor.getString(1);
-            if (child == null || name == null) continue;
-            if (Document.MIME_TYPE_DIR.equals(cursor.getString(2))) {
+        try {
+          JSONArray contents = index.children(children.toString(), modified(directory), manual, () ->
+            readDocuments(children)
+          );
+          for (int i = 0; i < contents.length() && scanned < LIMIT; i++, scanned++) {
+            JSONObject entry = contents.getJSONObject(i);
+            String child = entry.getString("id"),
+              name = entry.getString("name");
+            if (entry.optBoolean("directory")) {
               queue.add(new String[] { child, folder[1] + "/" + name });
               continue;
             }
-            String fmt = format(name);
-            if (fmt.isEmpty()) continue;
             Uri uri = DocumentsContract.buildDocumentUriUsingTree(root, child);
             String id = id(uri);
-            if (uris.containsKey(id)) continue;
-            boolean canDelete =
-              permission.isWritePermission() && (cursor.getInt(3) & Document.FLAG_SUPPORTS_DELETE) != 0;
-            uris.put(id, uri);
-            if (canDelete) deletable.add(id);
+            if (!ids.add(id)) continue;
             books.put(
-              new JSONObject()
-                .put("id", id)
-                .put("title", name.substring(0, name.lastIndexOf('.')))
-                .put("format", fmt)
-                .put("folder", folder[1])
-                .put("bytes", cursor.getLong(4))
-                .put("canDelete", canDelete)
+              row(
+                id,
+                name,
+                folder[1],
+                permission.isWritePermission() && entry.optBoolean("deletable")
+              ).put("uri", uri.toString())
             );
           }
-        } catch (RuntimeException e) {
+        } catch (Exception e) {
           partial = true;
         }
       }
       partial |= scanned >= LIMIT;
     }
-    automatic.clear();
-    if (autoEnabled()) partial |= scanShared(books, uris.keySet());
-    listed.clear();
-    listed.putAll(uris);
-    writable.clear();
-    writable.addAll(deletable);
-    return new JSONObject()
+    if (autoEnabled()) partial |= scanShared(books, ids);
+    JSONObject saved = new JSONObject()
       .put("rows", books)
       .put("folders", folders)
-      .put("partial", partial)
-      .put("auto", autoEnabled());
+      .put("partial", partial);
+    index.save(saved);
+    return restore(saved).put("foldersRead", index.refreshed());
   }
 
-  private boolean scanShared(JSONArray books, Set<String> granted) throws Exception {
+  private long modified(Uri folder) {
+    try (
+      Cursor cursor = resolver.query(
+        folder,
+        new String[] { Document.COLUMN_LAST_MODIFIED },
+        null,
+        null,
+        null
+      )
+    ) {
+      return cursor != null && cursor.moveToFirst() ? cursor.getLong(0) : 0;
+    } catch (RuntimeException e) {
+      return 0;
+    }
+  }
+
+  private JSONArray readDocuments(Uri uri) throws Exception {
+    JSONArray items = new JSONArray();
+    try (
+      Cursor cursor = resolver.query(
+        uri,
+        new String[] {
+          Document.COLUMN_DOCUMENT_ID,
+          Document.COLUMN_DISPLAY_NAME,
+          Document.COLUMN_MIME_TYPE,
+          Document.COLUMN_FLAGS,
+        },
+        null,
+        null,
+        null
+      )
+    ) {
+      if (cursor == null) return null;
+      int scanned = 0;
+      while (scanned++ < LIMIT && cursor.moveToNext()) {
+        String id = cursor.getString(0),
+          name = cursor.getString(1);
+        boolean directory = Document.MIME_TYPE_DIR.equals(cursor.getString(2));
+        if (id == null || name == null || (!directory && format(name).isEmpty())) continue;
+        items.put(
+          new JSONObject()
+            .put("id", id)
+            .put("name", name)
+            .put("directory", directory)
+            .put("deletable", (cursor.getInt(3) & Document.FLAG_SUPPORTS_DELETE) != 0)
+        );
+      }
+    }
+    return items;
+  }
+
+  private boolean scanShared(JSONArray books, Set<String> ids) throws Exception {
     Map<String, File> roots = new LinkedHashMap<>();
     roots.put("primary", Environment.getExternalStorageDirectory());
     if (Build.VERSION.SDK_INT >= 30) {
@@ -162,6 +231,7 @@ final class DeviceBooks {
       }
     }
     int scanned = 0;
+    boolean partial = false;
     for (Map.Entry<String, File> volume : roots.entrySet()) {
       File root = volume.getValue().getCanonicalFile();
       String prefix = root.getPath() + File.separator;
@@ -169,51 +239,69 @@ final class DeviceBooks {
       folders.add(root);
       while (!folders.isEmpty()) {
         File dir = folders.removeFirst();
-        if (
-          !dir.equals(root) &&
-          (!dir.getCanonicalPath().startsWith(prefix) ||
-            java.nio.file.Files.isSymbolicLink(dir.toPath()))
-        ) continue;
-        File[] files = dir.listFiles();
-        if (files == null) continue;
-        for (File file : files) {
+        if (!dir.equals(root) && !dir.getCanonicalFile().equals(dir)) continue;
+        long stamp = dir.lastModified();
+        if (stamp == 0) continue;
+        JSONArray entries;
+        try {
+          entries = index.children(dir.getPath(), stamp, false, () -> readShared(dir, root));
+        } catch (IOException unavailable) {
+          partial = true;
+          continue;
+        }
+        String folder = dir.equals(root) ? "Internal storage" : dir.getPath().substring(prefix.length());
+        boolean deletable = dir.canWrite();
+        for (int i = 0; i < entries.length(); i++) {
           if (++scanned > LIMIT) return true;
-          String name = file.getName();
-          if (name.startsWith(".") || java.nio.file.Files.isSymbolicLink(file.toPath())) continue;
-          if (file.isDirectory()) {
-            if (
-              dir.equals(root) && (name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("LOST.DIR"))
-            ) continue;
+          JSONObject entry = entries.getJSONObject(i);
+          String name = entry.getString("name");
+          File file = new File(dir, name);
+          if (entry.getBoolean("directory")) {
             folders.addLast(file);
             continue;
           }
-          String fmt = format(name);
-          if (fmt.isEmpty() || !file.isFile()) continue;
-          String canonical = file.getCanonicalPath();
-          if (!canonical.startsWith(prefix)) continue;
-          String relative = canonical.substring(prefix.length());
-          String key = fileKey(volume.getKey(), relative),
+          String key = fileKey(volume.getKey(), file.getPath().substring(prefix.length())),
             id = uuid(key);
-          if (granted.contains(id) || automatic.containsKey(id)) continue;
-          automatic.put(id, new ScannedFile(file, key));
-          String folder = dir.equals(root)
-            ? volume.getKey().equals("primary")
-              ? "Internal storage"
-              : volume.getKey()
-            : dir.getCanonicalPath().substring(prefix.length());
-          books.put(
-            new JSONObject()
-              .put("id", id)
-              .put("title", name.substring(0, name.lastIndexOf('.')))
-              .put("format", fmt)
-              .put("folder", folder)
-              .put("bytes", file.length())
-              .put("canDelete", dir.canWrite())
+          if (ids.add(id)) books.put(
+            row(id, name, folder, deletable).put("path", file.getPath()).put("key", key)
           );
         }
       }
     }
-    return false;
+    return partial;
+  }
+
+  private JSONArray readShared(File dir, File root) throws Exception {
+    File[] files = dir.listFiles();
+    if (files == null) return null;
+    JSONArray entries = new JSONArray();
+    for (File file : files) {
+      String name = file.getName();
+      if (name.startsWith(".") || java.nio.file.Files.isSymbolicLink(file.toPath())) continue;
+      boolean directory = file.isDirectory();
+      if (
+        directory &&
+        dir.equals(root) &&
+        (name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("LOST.DIR"))
+      ) continue;
+      if (!directory && (format(name).isEmpty() || !file.isFile())) continue;
+      entries.put(new JSONObject().put("name", name).put("directory", directory));
+    }
+    return entries;
+  }
+
+  private static JSONObject row(
+    String id,
+    String name,
+    String folder,
+    boolean deletable
+  ) throws Exception {
+    return new JSONObject()
+      .put("id", id)
+      .put("title", name.substring(0, name.lastIndexOf('.')))
+      .put("format", format(name))
+      .put("folder", folder)
+      .put("canDelete", deletable);
   }
 
   private static String fileKey(String volume, String relative) {
@@ -231,11 +319,11 @@ final class DeviceBooks {
       if (!file.isFile() || !file.getCanonicalFile().equals(file)) throw new IOException(
         "File moved or removed"
       );
-      return importCopy(file.getName(), item.key(), () -> new FileInputStream(file));
+      return importCopy(file.getName(), item.key(), () -> new FileInputStream(file), true);
     }
     Uri uri = listed.get(id);
     if (uri == null) throw new IOException("Refresh the folder and try again");
-    return importBook(uri);
+    return importBook(uri, true);
   }
 
   synchronized JSONObject remove(JSONArray ids) throws Exception {
@@ -264,7 +352,7 @@ final class DeviceBooks {
     return new JSONObject().put("removed", removed).put("failed", failed);
   }
 
-  synchronized JSONObject importBook(Uri uri) throws Exception {
+  synchronized JSONObject importBook(Uri uri, boolean preview) throws Exception {
     if (uri == null || !"content".equals(uri.getScheme())) throw new IOException(
       "Open the file through Android’s file picker"
     );
@@ -283,19 +371,36 @@ final class DeviceBooks {
       );
       name = cursor.getString(0);
     }
-    return importCopy(name, key(uri), () -> resolver.openInputStream(uri));
+    return importCopy(name, key(uri), () -> resolver.openInputStream(uri), preview);
   }
 
   private interface OpenFile {
     InputStream open() throws IOException;
   }
 
-  private JSONObject importCopy(String name, String key, OpenFile source) throws Exception {
+  synchronized JSONObject savePreview(String id) throws Exception {
+    JSONObject preview = Shelf.preview(id);
+    if (preview == null) throw new IOException("Reopen the file before importing");
+    File file = Shelf.file(context, preview, 0);
+    return importCopy(
+      preview.getString("title") + "." + preview.getString("format"),
+      preview.getString("originalKey"),
+      () -> new FileInputStream(file),
+      false
+    );
+  }
+
+  private JSONObject importCopy(
+    String name,
+    String key,
+    OpenFile source,
+    boolean preview
+  ) throws Exception {
     String fmt = name == null ? "" : format(name);
     if (fmt.isEmpty()) throw new IOException("This file type is unsupported");
     boolean audio = Catalog.AUDIO.contains(fmt);
     JSONObject row = Catalog.item(
-      key,
+      preview ? "preview:" + key : key,
       audio,
       name.substring(0, name.lastIndexOf('.')),
       "On this device",
@@ -303,13 +408,18 @@ final class DeviceBooks {
       "Imported"
     );
     String id = row.getString("id");
-    if (Shelf.db(context).contains(id)) {
+    if (preview) {
+      row.put("preview", true).put("originalKey", key);
+      JSONObject old = Shelf.preview(id);
+      if (old != null && Shelf.file(context, old, 0).isFile()) return old;
+    }
+    if (!preview && Shelf.db(context).contains(id)) {
       JSONObject prior = Shelf.read(context, id);
       if (
         prior.optString("state").equals("ready") && Shelf.file(context, prior, 0).isFile()
       ) return prior;
     }
-    File dir = Shelf.dir(context, id);
+    File dir = preview ? Shelf.previewDir(context, id) : Shelf.dir(context, id);
     if (!dir.isDirectory() && !dir.mkdirs()) throw new IOException("Cannot create the library file");
     File book = new File(dir, "book." + fmt);
     try {
