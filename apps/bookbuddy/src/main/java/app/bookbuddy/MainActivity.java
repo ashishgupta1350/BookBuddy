@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
   private WebView view;
   private final ExecutorService pool = Executors.newFixedThreadPool(3);
   private final Map<String, JSONObject> hits = new ConcurrentHashMap<>();
+  private final android.util.LruCache<String, byte[]> covers = new android.util.LruCache<>(80);
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
@@ -81,6 +82,17 @@ public class MainActivity extends Activity {
                 default -> "text/plain";
               };
               return new WebResourceResponse(mime, "UTF-8", getAssets().open(p.substring(1)));
+            }
+            if (p.matches("/cover/[a-f0-9-]{36}")) {
+              String id = p.substring(7);
+              byte[] bytes = covers.get(id);
+              if (bytes == null) {
+                JSONObject hit = hits.get(id);
+                if (hit == null) throw new IOException();
+                bytes = Catalog.thumbnail(hit);
+                covers.put(id, bytes);
+              }
+              return new WebResourceResponse("image/jpeg", null, new ByteArrayInputStream(bytes));
             }
             if (p.matches("/book/[a-f0-9-]{36}(/\\d+)?")) {
               String[] parts = p.split("/");
@@ -151,13 +163,21 @@ public class MainActivity extends Activity {
     String id = r.optString("id");
     switch (r.getString("op")) {
       case "search":
-        JSONArray a = Catalog.search(r.getBoolean("audio"), r.getString("query"), r.optInt("page", 1));
+        JSONObject batch = Catalog.searchPage(
+          r.getBoolean("audio"),
+          r.getString("query"),
+          r.optInt("page", 1),
+          r.optString("terms", ""),
+          r.optBoolean("all", false),
+          r.optBoolean("author", false)
+        );
+        JSONArray a = batch.getJSONArray("rows");
         if (hits.size() > 1200) hits.clear();
         for (int i = 0; i < a.length(); i++) {
           JSONObject hit = a.getJSONObject(i);
           hits.put(hit.getString("id"), hit);
         }
-        return a;
+        return batch;
       case "list":
         return Shelf.list(this);
       case "download":

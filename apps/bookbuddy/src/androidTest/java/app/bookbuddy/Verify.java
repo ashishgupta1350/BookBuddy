@@ -47,15 +47,38 @@ public class Verify extends Instrumentation {
     }
   }
 
+  private String audioTitles;
+
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
+    audioTitles = b == null ? null : b.getString("audioTitles");
     start();
   }
 
   @Override
   public void onStart() {
     Bundle result = new Bundle();
+    if (audioTitles != null) {
+      for (String title : audioTitles.split(",")) {
+        try {
+          JSONArray rows = Catalog.searchPage(true, title, 1, "", false).getJSONArray("rows");
+          ArrayList<String> names = new ArrayList<>();
+          for (int i = 0; i < rows.length(); i++) {
+            JSONObject r = rows.getJSONObject(i);
+            names.add(
+              r.optString("title") + " / " + r.optString("author") + " / " + r.optString("format")
+            );
+          }
+          result.putString(title, String.join(" | ", names));
+        } catch (Exception e) {
+          result.putString(title, "ERROR " + e.getMessage());
+        }
+        android.util.Log.i("BBSearch", title + " " + result.getString(title));
+      }
+      finish(Activity.RESULT_OK, result);
+      return;
+    }
     try {
       Context ctx = getTargetContext();
       JSONObject pdf = Catalog.item("qa_pdf", false, "Print test", "Offline sample", "pdf", "Imported");
@@ -145,7 +168,9 @@ public class Verify extends Instrumentation {
       } finally {
         seeder.stop();
       }
-      JSONArray audio = Catalog.search(true, "Pride and Prejudice", 1);
+      JSONArray audio = Catalog.searchPage(true, "Pride and Prejudice", 1, "", false).getJSONArray(
+        "rows"
+      );
       if (
         !Catalog.magnet(audio.getJSONObject(0).getString("key")).startsWith("magnet:?xt=urn:btih:")
       ) throw new IOException("Metadata missing");

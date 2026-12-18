@@ -1,5 +1,7 @@
 import {
   BookOpen,
+  Bookmark,
+  BookmarkPlus,
   LibraryBig,
   Compass,
   ArrowDownToLine,
@@ -85,6 +87,8 @@ let tab = 'discover',
   query = '',
   results = [],
   page = 1,
+  searchPages = [],
+  scope = 'books',
   searchId = 0,
   busy = false,
   error = '',
@@ -158,17 +162,75 @@ function cover(row, big = false) {
   if (thumb?.startsWith('data:image/jpeg;base64,'))
     return '<img alt="" class="cover" style="padding:0" src="' + esc(thumb) + '">';
   const n = [...row.title].reduce((a, b) => a + b.charCodeAt(0), 0) % 6;
-  return `<div class="cover ${big ? 'big' : ''}" style="background:${['#204e54', '#925336', '#835267', '#34557c', '#506345', '#604b37'][n]}"><span class="crop">${esc(row.title)}</span>${ico(row.audio ? Headphones : [Mountain, Sun, Feather, Star, Flower2, BookOpen][n], 22)}</div>`;
+  return `<div class="cover ${big ? 'big' : ''}" style="background:${['#204e54', '#925336', '#835267', '#34557c', '#506345', '#604b37'][n]}"><span class="crop">${esc(row.title)}</span>${ico(row.audio ? Headphones : [Mountain, Sun, Feather, Star, Flower2, BookOpen][n], 22)}${(row.cover || row.artId) && tab === 'discover' ? `<img class="art" loading="lazy" alt="" src="/cover/${row.artId || row.id}">` : ''}</div>`;
 }
+document.addEventListener(
+  'load',
+  (e) => {
+    if (e.target.matches?.('.art')) e.target.classList.add('loaded');
+  },
+  true,
+);
 const record = (id) => books.find((b) => b.id === id);
+// Match the main title, language and at least one author's full name.
+// Preserve each original record and file ID for the format picker.
+function groupBooks(rows) {
+  const clean = (s) =>
+    s
+      .toLowerCase()
+      .normalize('NFKC')
+      .replace(/[^\p{L}\p{N}]+/gu, ' ')
+      .trim();
+  const groups = [];
+  for (const r of rows) {
+    const title = clean(r.title.split(/[:：]|\s+[–—-]\s+/)[0]);
+    const author = clean(r.author).split(' ').filter(Boolean);
+    const match =
+      !r.article &&
+      title &&
+      groups.find((g) => {
+        if (g.article || g.language !== r.language || g.main !== title) return false;
+        const shared = g.words.filter((x) => author.includes(x)).length;
+        return (
+          (author.length && shared === Math.min(author.length, g.words.length) && shared >= 2) ||
+          (g.author === r.author && g.title === r.title)
+        );
+      });
+    if (match) {
+      match.editions.push(r);
+      if (!match.cover && r.cover) match.artId = r.id;
+    } else groups.push({ ...r, main: title, words: author, editions: [r] });
+  }
+  return groups;
+}
+function editions(group, selected) {
+  const files = group.editions,
+    chosen = files.find((f) => f.id === selected) || files[0];
+  const formats = [...new Set(files.map((f) => f.format))];
+  const saved = record(chosen.id);
+  const action = saved?.state === 'ready' ? 'open' : saved?.state === 'working' ? 'manage' : 'download';
+  modal(
+    'Choose edition',
+    `<div class="edition">${cover(chosen.cover ? chosen : group)}<div><h3>${esc(chosen.title)}</h3><small>${esc(chosen.author)}</small></div></div>
+ <div class="chips">${formats.map((f) => `<button class="${chosen.format === f ? 'chosen' : ''}" data-do="edition:${files.find((v) => v.format === f).id}">${esc(f.toUpperCase())}</button>`).join('')}</div>
+ ${files
+   .filter((f) => f.format === chosen.format)
+   .map(
+     (f) =>
+       `<button class="row option" data-do="edition:${f.id}"><span class="fill">${esc(f.info)}</span>${chosen.id === f.id ? ico(Check, 18) : ''}</button>`,
+   )
+   .join('')}
+ ${chosen.canRead ? `<p class="hint">Only download books you have permission to use.</p><button class="wide cta" data-do="${action}:${chosen.id}">${action === 'open' ? 'Read now' : action === 'manage' ? 'Manage download' : 'Download ' + esc(chosen.format.toUpperCase())}</button>` : '<p>Choose another format to read this book.</p>'}`,
+  );
+}
 function row(r) {
   const b = record(r.id),
     ready = b?.state === 'ready',
     inShelf = tab === 'library',
-    op = ready ? 'open' : b ? 'manage' : 'detail';
+    op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail';
   const pct = Number(storage[r.id + 'pct'] || 0);
   return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
- <small><span class="mark">${esc(r.format.toUpperCase())}</span> ${esc(inShelf && pct ? pct + '% complete' : r.info)}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+ <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
   const suggestions = audio
@@ -192,12 +254,26 @@ function discover() {
  }`
      : `<section><div class="between"><h2>${src}</h2><button class="text" data-do="clear">Clear ${ico(X, 16)}</button></div>
  ${
+   audio
+     ? ''
+     : `<div class="chips">${[
+         ['books', 'Books'],
+         ['author', 'Author'],
+         ['all', 'All LibGen'],
+       ]
+         .map(
+           ([key, name]) =>
+             `<button data-do="scope:${key}" class="${scope === key ? 'chosen' : ''}">${name}</button>`,
+         )
+         .join('')}</div>`
+ }
+ ${
    busy
      ? '<div class="empty"><div class="load"></div><p>Searching the catalog…</p></div>'
      : error
        ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
-       : `<small>${results.length} results · Page ${page}</small>${results.length ? results.map(row).join('') : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
- <div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${results.length ? '' : 'disabled'}>Next</button></div>`
+       : `<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
+ ${page > 1 || searchPages[page - 1]?.next ? `<div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${searchPages[page - 1]?.next ? '' : 'disabled'}>Next</button></div>` : ''}`
  }</section>`
  }`;
 }
@@ -268,9 +344,11 @@ function go(t) {
   render();
   scrollTo(0, 0);
 }
-async function search(str, p = 1) {
+async function search(str, p = 1, reset = true) {
+  if (reset) searchPages = [];
   const id = ++searchId;
   query = str.trim();
+  if (!query) scope = 'books';
   page = p;
   error = '';
   results = [];
@@ -278,8 +356,28 @@ async function search(str, p = 1) {
   go('discover');
   if (!query) return;
   try {
-    const a = await call('search', { audio, query, page });
-    if (id === searchId) results = a;
+    let batch = searchPages[p - 1];
+    if (!batch) {
+      const prev = searchPages[p - 2];
+      const data = await call('search', {
+        audio,
+        query,
+        page: prev?.next || 1,
+        terms: prev?.terms || '',
+        all: scope === 'all',
+        author: scope === 'author',
+      });
+      if (id !== searchId) return;
+      const rows = audio ? data.rows : groupBooks(data.rows);
+      for (let i = 0; i < Math.max(1, rows.length); i += 25)
+        searchPages.push({
+          rows: rows.slice(i, i + 25),
+          terms: data.terms,
+          next: i + 25 < rows.length || data.next,
+        });
+      batch = searchPages[p - 1];
+    }
+    results = batch.rows;
   } catch (e) {
     if (id === searchId) error = e.message;
   }
@@ -319,7 +417,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.0</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.1</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
   );
 }
 
@@ -327,6 +425,13 @@ let view,
   contents = [],
   size = +(storage.font || 19),
   palette = +(storage.palette || 0),
+  face = +(storage.face || 0),
+  leading = +(storage.leading || 1),
+  margins = +(storage.margins || 1),
+  flow = +(storage.flow || 0),
+  justify = +(storage.justify || 0),
+  findHits = [],
+  findId = 0,
   pdfPage = 0,
   timeline,
   dragging = false;
@@ -341,8 +446,17 @@ function style() {
     p = palettes[palette];
   el.style.setProperty('--bg', p['base-100']);
   el.style.setProperty('--fg', p['base-content']);
+  const render = view?.renderer;
+  if (!render) return;
+  const gap = [10, 19, 30][margins];
+  for (const side of ['left', 'right']) render.setAttribute('margin-' + side, gap + 'px');
+  render.setAttribute('flow', flow ? 'scrolled' : 'paginated');
+  render.toggleAttribute('animated', !flow);
+  const family = ['Georgia, serif', 'sans-serif', 'monospace'][face];
+  const height = [1.35, 1.55, 1.8][leading];
+  Object.assign(storage, { face, leading, margins, flow, justify });
   view?.renderer?.setStyles?.(
-    `html,body{font-family:serif!important;color:${p['base-content']}!important;background:${p['base-100']}!important;font-size:${size}px!important} p,li,blockquote{line-height:1.65!important;text-align:left!important}img,svg{max-width:100%}a{color:${p.primary}}`,
+    `html,body{font-family:${family}!important;color:${p['base-content']}!important;background:${p['base-100']}!important;font-size:${size}px!important;line-height:${height}!important} p,li,blockquote,dd{font-family:inherit!important;font-size:1em!important;line-height:${height}!important;text-align:${justify ? 'justify' : 'start'}!important;hyphens:auto;overflow-wrap:break-word}p{margin-block:.42em!important}body *:not(a){color:inherit}img,svg{max-width:100%}a{color:${p.primary}}`,
   );
   storage.font = size;
   storage.palette = palette;
@@ -351,6 +465,8 @@ function progress(pct, label) {
   $('seek').value = pct;
   $('progress').textContent = label;
   storage[current.id + 'pct'] = Math.round(pct);
+  if ($('chapter')) $('chapter').textContent = view?.lastLocation?.tocItem?.label || current.title;
+  $('quietPct').textContent = label;
 }
 function pdf(n) {
   pdfPage = Math.max(0, Math.min(n, current.pages - 1));
@@ -371,6 +487,8 @@ function closeBook() {
   }
   current = null;
   contents = [];
+  findId++;
+  findHits = [];
   render();
   scrollTo(0, position);
 }
@@ -383,14 +501,29 @@ async function openBook(b) {
     return;
   }
   const fixed = b.format === 'pdf';
-  app.innerHTML = `<div id="reader" class="reader"><div class="bar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('font', Type, 'Appearance') + btn('contents', List, 'Contents')}</div>
+  app.innerHTML = `<div id="reader" class="reader"><div class="bar topbar">${btn('back', ChevronLeft, 'Back')}<strong>${esc(b.title)}</strong>${fixed ? btn('zoom', ZoomIn, 'Zoom') : btn('find', Search, 'Find in book') + btn('font', Type, 'Appearance')}${btn('marks', Bookmark, 'Bookmarks')}${fixed ? '' : btn('contents', List, 'Contents')}</div>
  <div id="pages"><div class="empty"><div class="load"></div></div></div>
- <div class="bar">${btn('previous', ChevronLeft, 'Previous page')}<input id="seek" aria-label="Reading position" type="range" min="0" max="100" step=".1"><span id="progress"></span>${btn('forward', ChevronRight, 'Next page')}</div></div>`;
+ <div class="readingInfo"><span id="chapter"></span><span id="quietPct"></span></div>
+ <div class="bar bottomBar">${btn('previous', ChevronLeft, 'Previous page')}<input id="seek" aria-label="Reading position" type="range" min="0" max="100" step=".1"><span id="progress"></span>${btn('forward', ChevronRight, 'Next page')}</div></div>`;
   $('seek').onchange = (e) => {
     const f = Number(e.target.value) / 100;
     fixed ? pdf(Math.round(f * (b.pages - 1))) : view?.goToFraction(f);
   };
   if (fixed) {
+    let start;
+    const pages = $('pages');
+    pages.ontouchstart = (e) => {
+      start = e.touches.length === 1 ? e.touches[0] : null;
+    };
+    pages.ontouchend = (e) => {
+      if (!start || pages.querySelector('.zoom')) return;
+      const end = e.changedTouches[0],
+        dx = end.clientX - start.clientX,
+        dy = end.clientY - start.clientY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.5) turn(dx < 0 ? 1 : -1);
+      start = null;
+    };
+    pages.onclick = (e) => readerTap(e.clientX / innerWidth, !!pages.querySelector('.zoom'));
     pdf(Number(storage[b.id] || 0));
     return;
   }
@@ -412,8 +545,8 @@ async function openBook(b) {
     v.addEventListener('load', ({ detail: { doc } }) => {
       doc.addEventListener('click', (e) => {
         if (e.target.closest('a') || doc.getSelection()?.toString()) return;
-        const x = e.clientX / doc.defaultView.innerWidth;
-        if (x < 0.25 || x > 0.75) turn(x < 0.25 ? -1 : 1);
+        const x = e.clientX / $('pages').clientWidth;
+        readerTap(x, flow);
       });
     });
     const { book } = await new DocumentLoader(file).open();
@@ -449,11 +582,74 @@ async function openBook(b) {
     }
   }
 }
+function readerTap(x, centerOnly = false) {
+  if (!centerOnly && (x < 0.3 || x > 0.7)) turn(x < 0.3 ? -1 : 1);
+  else $('reader')?.classList.toggle('quiet');
+}
 function fonts() {
+  const choices = (label, op, items, active) =>
+    `<div class="pref"><small>${label}</small><div>${items.map((t, i) => `<button aria-pressed="${i === active}" data-do="${op}:${i}">${t}</button>`).join('')}</div></div>`;
   modal(
     'Reading style',
-    `<div class="row between">${btn('size:down', Minus, 'Smaller text')}<strong>${size} px</strong>${btn('size:up', Plus, 'Larger text')}</div><div class="line" style="margin-top:16px">${palettes.map((p, i) => `<button class="round" data-do="color:${i}" style="background:${p['base-100']};color:${p['base-content']};border:1px solid #aaa">${i === palette ? ico(Check) : 'Aa'}</button>`).join('')}</div>`,
+    `<div class="line swatches">${palettes.map((p, i) => `<button class="round" aria-label="${['Day', 'Paper', 'Warm', 'Night'][i]}" data-do="color:${i}" style="background:${p['base-100']};color:${p['base-content']};border:1px solid #aaa">${i === palette ? ico(Check) : 'Aa'}</button>`).join('')}</div>
+    <div class="between typesample" style="background:${palettes[palette]['base-100']};color:${palettes[palette]['base-content']}">${btn('size:down', Minus, 'Smaller text')}<span style="font:${size}px ${['serif', 'sans-serif', 'monospace'][face]}">Aa · ${size}</span>${btn('size:up', Plus, 'Larger text')}</div>
+    ${choices('Typeface', 'face', ['Serif', 'Sans', 'Mono'], face)}
+    ${choices('Line spacing', 'leading', ['1.35', '1.55', '1.8'], leading)}
+    ${choices('Margins', 'margins', ['Slim', 'Normal', 'Wide'], margins)}
+    ${choices('Alignment', 'justify', ['Left', 'Justified'], justify)}
+    ${choices('Reading', 'flow', ['Pages', 'Scroll'], flow)}
+    <p class="hint">Tap the center to hide controls. Tap again to bring them back.</p>`,
   );
+}
+function marks() {
+  return JSON.parse(storage[current.id + 'marks'] || '[]');
+}
+function bookmarkPanel() {
+  const items = marks();
+  modal(
+    'Bookmarks',
+    `<button class="wide cta" data-do="saveMark">${ico(BookmarkPlus)} Bookmark this page</button>
+  ${items.map(({ label, progress }, i) => `<div class="row"><button class="fill option" data-do="jumpMark:${i}">${esc(label)} · ${esc(progress)}</button>${btn('removeMark:' + i, Trash2, 'Delete bookmark', 'round flat tiny', 17)}</div>`).join('')}`,
+  );
+}
+function findInBook() {
+  modal(
+    'Find in book',
+    `<form id="findForm"><input type="search" aria-label="Find in book" id="phrase" placeholder="Word or phrase" required maxlength="100"><button class="round" aria-label="Find">${ico(Search)}</button></form><div id="matches"></div>`,
+  );
+  $('phrase').focus();
+  $('findForm').onsubmit = async (e) => {
+    e.preventDefault();
+    const query = $('phrase').value.trim(),
+      panel = $('matches'),
+      run = ++findId;
+    if (!query || !view) return;
+    $('phrase').blur();
+    findHits = [];
+    panel.textContent = 'Searching…';
+    try {
+      for await (const section of view.search({ query })) {
+        if (run !== findId || !panel.isConnected || !sheet.open) return;
+        if (!section.subitems) continue;
+        if (!findHits.length) panel.replaceChildren();
+        for (const item of section.subitems) {
+          const { pre, match, post } = item.excerpt;
+          panel.insertAdjacentHTML(
+            'beforeend',
+            `<button class="match" data-do="found:${findHits.length}"><small>${esc(section.label)}</small>${esc(pre)}<mark>${esc(match)}</mark>${esc(post)}</button>`,
+          );
+          findHits.push(item.cfi);
+          if (findHits.length === 100) {
+            panel.insertAdjacentHTML('beforeend', '<p>Showing the first 100 matches.</p>');
+            return;
+          }
+        }
+      }
+      if (!findHits.length) panel.textContent = 'No matches in this book.';
+    } catch {
+      panel.textContent = 'This edition cannot be searched.';
+    }
+  };
 }
 const stamp = (s) => {
   const secs = Math.max(0, Math.floor(s || 0)),
@@ -525,7 +721,21 @@ document.addEventListener('click', async (e) => {
   if (!target) return;
   const [op, id] = target.dataset.do.split(':'),
     b = record(id) || results.find((r) => r.id === id);
-  if (!['size', 'color'].includes(op)) sheet.close();
+  if (
+    ![
+      'size',
+      'color',
+      'face',
+      'leading',
+      'margins',
+      'flow',
+      'justify',
+      'edition',
+      'saveMark',
+      'removeMark',
+    ].includes(op)
+  )
+    sheet.close();
   switch (op) {
     case 'tab':
       go(id);
@@ -549,10 +759,22 @@ document.addEventListener('click', async (e) => {
       audio = id === 'audio';
       search($('q').value);
       break;
+    case 'scope':
+      scope = id;
+      search($('q').value || query);
+      break;
+    case 'edition':
+      editions(
+        results.find((g) => g.editions?.some((f) => f.id === id)),
+        id,
+      );
+      break;
     case 'clear':
+      scope = 'books';
       search('');
       break;
     case 'quick':
+      if (!audio) scope = 'author';
       search(id);
       break;
     case 'filter':
@@ -562,7 +784,7 @@ document.addEventListener('click', async (e) => {
     case 'next':
     case 'prev':
     case 'retry':
-      search(query, page + (op === 'next' ? 1 : op === 'prev' ? -1 : 0));
+      search(query, page + (op === 'next' ? 1 : op === 'prev' ? -1 : 0), false);
       break;
     case 'detail':
       detail(b);
@@ -581,6 +803,7 @@ document.addEventListener('click', async (e) => {
       delete storage[id];
       delete storage[id + 'pct'];
       delete storage[id + 'cover'];
+      delete storage[id + 'marks'];
       await refresh();
       break;
     case 'download':
@@ -607,6 +830,55 @@ document.addEventListener('click', async (e) => {
       break;
     case 'zoom':
       document.querySelector('.pdf').classList.toggle('zoom');
+      break;
+    case 'find':
+      findInBook();
+      break;
+    case 'found':
+      view.goTo(findHits[+id]);
+      break;
+    case 'marks':
+      bookmarkPanel();
+      break;
+    case 'saveMark': {
+      const loc = current.pages ? pdfPage : view?.lastLocation?.cfi;
+      if (loc == null) break;
+      const item = { loc, label: $('chapter').textContent, progress: $('progress').textContent };
+      storage[current.id + 'marks'] = JSON.stringify([item, ...marks().filter((m) => m.loc !== loc)]);
+      bookmarkPanel();
+      break;
+    }
+    case 'removeMark':
+      storage[current.id + 'marks'] = JSON.stringify(marks().filter((m, i) => i !== +id));
+      bookmarkPanel();
+      break;
+    case 'jumpMark':
+      current.pages ? pdf(marks()[+id].loc) : view.goTo(marks()[+id].loc);
+      break;
+    case 'face':
+      face = +id;
+      style();
+      fonts();
+      break;
+    case 'leading':
+      leading = +id;
+      style();
+      fonts();
+      break;
+    case 'margins':
+      margins = +id;
+      style();
+      fonts();
+      break;
+    case 'flow':
+      flow = +id;
+      style();
+      fonts();
+      break;
+    case 'justify':
+      justify = +id;
+      style();
+      fonts();
       break;
     case 'font':
       fonts();

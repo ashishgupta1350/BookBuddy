@@ -45,7 +45,7 @@ final class Catalog {
           addr.isMulticastAddress()
         ) throw new IOException("Local addresses are blocked");
       HttpsURLConnection c = (HttpsURLConnection) url.openConnection();
-      c.setConnectTimeout(9000);
+      c.setConnectTimeout(BAY.contains(url.getHost()) ? 5000 : 9000);
       c.setReadTimeout(20000);
       c.setInstanceFollowRedirects(false);
       c.setRequestProperty(
@@ -78,27 +78,95 @@ final class Catalog {
     }
   }
 
-  static JSONArray search(boolean audio, String query, int page) throws Exception {
-    String q = enc(query.trim());
+  static JSONObject searchPage(
+    boolean audio,
+    String query,
+    int page,
+    String terms,
+    boolean all
+  ) throws Exception {
+    return searchPage(audio, query, page, terms, all, false);
+  }
+
+  static JSONObject searchPage(
+    boolean audio,
+    String query,
+    int page,
+    String terms,
+    boolean all,
+    boolean author
+  ) throws Exception {
+    if (!audio) return new BookSearch(query, all, path ->
+      fetch(path + (author ? "&columns%5B%5D=a" : ""), false)
+    ).run(page, terms);
+    String clean = query.trim().replaceAll("(?i)\\s+by\\s+", " ").replaceAll("\\s+", " ");
+    String q = page == 1 || terms.isEmpty() ? clean : terms;
+    BookSearch scorer = new BookSearch(query, false, null);
+    Map<String, BookSearch.Ranked> hits = new LinkedHashMap<>();
+    int last = page;
+    boolean more;
+    while (true) {
+      Document doc;
+      try {
+        doc = fetch((last == 1 ? "/" : "/page/" + last + "/") + "?s=" + enc(q), true);
+      } catch (IOException e) {
+        if (hits.isEmpty()) throw e;
+        last--;
+        more = true;
+        break;
+      }
+      JSONArray rows = bay(doc);
+      if (rows.length() == 0 && !doc.select(".post").isEmpty()) throw new IOException(
+        "AudioBookBay sent an unreadable listing. Try again later."
+      );
+      boolean found = false;
+      for (int i = 0; i < rows.length(); i++) {
+        JSONObject r = rows.getJSONObject(i);
+        BookSearch.Ranked ranked = scorer.rank(r);
+        hits.putIfAbsent(r.getString("id"), ranked);
+        found |= ranked.strong;
+      }
+      more = doc.selectFirst("a[href*=/page/" + (last + 1) + "/]") != null;
+      if (page != 1 || !more || found || last >= 3 || rows.length() == 0) break;
+      last++;
+    }
+    List<BookSearch.Ranked> sorted = new ArrayList<>(hits.values());
+    sorted.sort((a, b) -> Integer.compare(b.score, a.score));
+    JSONArray ordered = new JSONArray();
+    for (BookSearch.Ranked hit : sorted) ordered.put(hit.row);
+    return new JSONObject()
+      .put("rows", ordered)
+      .put("next", more ? last + 1 : 0)
+      .put("terms", q);
+  }
+
+  static Document fetch(String path, boolean audio) throws Exception {
     String last = "";
     for (String host : audio ? BAY : LIB) {
-      String base = "https://" + host;
       try {
-        String url = audio
-          ? base + (page == 1 ? "/" : "/page/" + page + "/") + "?s=" + q
-          : base + "/index.php?req=" + q + "&res=100&page=" + page;
-        Document doc = html(url, null);
-        JSONArray rows = audio ? bay(doc) : lib(doc);
-        if (
-          rows.length() > 0 ||
-          doc.selectFirst(audio ? ".post, #content, .no-results" : "#tablelibgen, table.c") != null ||
-          doc.text().matches("(?is).*(no results|nothing found|not found|0 files found|no posts).*")
-        ) return rows;
+        Document doc = html("https://" + host + path, null);
+        if (audio) {
+          if (
+            doc.selectFirst(".postTitle h2 a[href], .no-results") != null ||
+            (doc.selectFirst("#searchform") != null &&
+              doc
+                .text()
+                .matches(
+                  "(?is).*(no results|nothing found|not found|no posts|no matches|couldn't find|did not match).*"
+                ))
+          ) return doc;
+        } else if (
+          doc.selectFirst("#tablelibgen, table.c, a.nav-link.active .badge") != null ||
+          doc.text().matches("(?is).*(no results|nothing found|0 files found).*")
+        ) return doc;
         last = "Unrecognized search page";
       } catch (Exception e) {
         last = e.getMessage();
       }
     }
+    if (audio) throw new IOException(
+      "Couldn’t reach AudioBookBay. Availability is unknown. Retry later or try another network."
+    );
     throw new IOException("Catalog unavailable. Try again later. " + last);
   }
 
@@ -127,10 +195,12 @@ final class Catalog {
     for (Element row : doc.select(old ? "table.c tr" : "#tablelibgen tr")) {
       Elements c = row.select("td");
       if (c.size() < 9) continue;
-      Element a = c
-        .get(old ? 2 : 0)
-        .selectFirst("a[href*=series.php],a[href*=edition.php],a[href*=index.php],a[href*=book]");
-      if (a == null) a = c.get(old ? 2 : 0).selectFirst("a");
+      Element thumb = old ? null : c.get(0).selectFirst("img");
+      if (!old && c.size() >= 10 && (thumb != null || c.get(0).text().isEmpty())) c.remove(0);
+      Element cell = c.get(old ? 2 : 0);
+      Element a = cell.selectFirst("a[href*=edition.php]");
+      if (a == null) a = cell.selectFirst("a[href*=series.php],a[href*=index.php],a[href*=book]");
+      if (a == null) a = cell.selectFirst("a");
       Matcher m = MD5.matcher(row.html());
       if (a == null || !m.find()) continue;
       String key = m.group(1).toLowerCase(Locale.ROOT);
@@ -145,9 +215,42 @@ final class Catalog {
         c.get(old ? 7 : 6).text(),
         c.get(old ? 4 : 3).text()
       ).replaceAll("(^ · | · $)", "");
-      out.put(item(key, false, a.text(), c.get(1).text(), fmt, info).put("canRead", BOOK.contains(fmt)));
+      JSONObject result = item(key, false, a.text(), c.get(1).text(), fmt, info)
+        .put("canRead", BOOK.contains(fmt))
+        .put("article", cell.selectFirst("a[title*=article]") != null)
+        .put("language", c.get(old ? 6 : 4).text());
+      String path = thumb == null ? "" : thumb.attr("src");
+      if (path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")) {
+        result.put("cover", path);
+        if (!doc.location().isEmpty()) result.put("host", new URL(doc.location()).getHost());
+      }
+      out.put(result);
     }
     return out;
+  }
+
+  static byte[] thumbnail(JSONObject hit) throws Exception {
+    String host = hit.optString("host"),
+      path = hit.optString("cover");
+    if (
+      !LIB.contains(host) || !path.matches("/[a-z]*covers/[0-9]+/[0-9a-fA-F]{32}(_small)?[.]jpg")
+    ) throw new IOException();
+    HttpsURLConnection c = open("https://" + host + path, "https://" + host + "/");
+    try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+      byte[] buf = new byte[8192];
+      int n;
+      while ((n = in.read(buf)) != -1) {
+        if (out.size() + n > 512000) throw new IOException();
+        out.write(buf, 0, n);
+      }
+      byte[] bytes = out.toByteArray();
+      if (
+        bytes.length < 3 || bytes[0] != (byte) 0xff || bytes[1] != (byte) 0xd8
+      ) throw new IOException();
+      return bytes;
+    } finally {
+      c.disconnect();
+    }
   }
 
   static JSONArray bay(Document doc) throws Exception {

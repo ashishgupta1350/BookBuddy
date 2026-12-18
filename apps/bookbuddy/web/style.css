@@ -640,3 +640,143 @@ input[type='range'] {
 button.row {
   overflow-wrap: anywhere;
 }
+.cover .art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  opacity: 0;
+}
+.cover .art.loaded {
+  opacity: 1;
+}
+.edition {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 20px 0 12px;
+}
+.edition h3 {
+  overflow-wrap: anywhere;
+}
+.option {
+  font-size: 14px;
+  text-align: left;
+  color: var(--teal);
+}
+.reader .bar {
+  gap: 2px;
+  padding: 6px 8px;
+}
+.reader .topbar strong {
+  text-align: left;
+  padding: 0 6px;
+  font-size: 14px;
+}
+.reader .topbar {
+  border-bottom: 1px solid #80808025;
+}
+.reader .bottomBar {
+  padding-top: 0;
+}
+.reader .readingInfo {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 3px 20px 7px;
+  font-size: 12px;
+  opacity: 0.68;
+}
+.reader #chapter {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.reader #quietPct {
+  white-space: nowrap;
+}
+.reader:not(.quiet) #quietPct,
+.reader.quiet .bar {
+  display: none;
+}
+.reader.quiet #pages {
+  margin-top: 6px;
+}
+.pref {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+}
+.pref small {
+  font-size: 13px;
+  flex-basis: 29%;
+}
+.pref > div {
+  display: flex;
+  flex: 1;
+  gap: 1px;
+}
+.pref button {
+  font-size: 13px;
+  padding: 10px 2px;
+  border-radius: 12px;
+  flex: 1;
+  color: var(--teal);
+}
+.pref button[aria-pressed='true'] {
+  background: var(--teal);
+  color: white;
+}
+.swatches {
+  margin: 12px 0;
+  justify-content: space-around;
+}
+.typesample {
+  border: 1px solid var(--line);
+  padding: 8px 12px;
+  border-radius: 16px;
+}
+#findForm {
+  display: flex;
+  background: white;
+  align-items: center;
+  padding: 5px 8px 5px 14px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  margin: 18px 0;
+  gap: 8px;
+}
+#phrase {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+}
+.match {
+  display: block;
+  text-align: left;
+  padding: 12px 0;
+  font-weight: 400;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--line);
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+.match small {
+  display: block;
+  color: var(--teal);
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.match mark {
+  background: #ffdf94;
+}
+dialog:focus {
+  outline: none;
+}
