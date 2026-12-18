@@ -1,10 +1,10 @@
-# BookBuddy 0.1.9 for Android
+# BookBuddy 0.1.10 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install [BookBuddy-0.1.9.apk](https://github.com/ashishgupta1350/BookBuddy/releases/download/v0.1.9/BookBuddy-0.1.9.apk) on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install [BookBuddy-0.1.10.apk](https://github.com/ashishgupta1350/BookBuddy/releases/download/v0.1.10/BookBuddy-0.1.10.apk) on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
 - The gear opens Settings. The default theme is light. Dark theme also changes the default ebook palette. You can still choose a reader palette separately. PDF page colors stay intact.
 - Audiobooks are on by default. Switching them off hides audio throughout the catalog, library, downloads and local browser. Saved files stay intact. An existing transfer or playing audiobook remains controllable.
@@ -27,6 +27,8 @@ Install [BookBuddy-0.1.9.apk](https://github.com/ashishgupta1350/BookBuddy/relea
 - One transfer runs at a time. Paused ebooks restart and torrents recheck local pieces on resume. No progress for five minutes stops a torrent until you retry. The ebook transfer cap is 512 MiB. Very large books may exceed the device's memory. This release does not unpack audiobook archives, remove DRM or support every catalog file type.
 
 ## Network and privacy
+
+Explore loads cover thumbnails from the [Open Library Covers API](https://openlibrary.org/dev/docs/api/covers) as recommendations come into view. Requests use fixed numeric cover IDs. Reading activity and the library stay on your phone. Previously loaded thumbnails remain available offline until Android clears the cache. A title card appears while an image loads or if a cover is unavailable.
 
 Submitted search terms, alternate titles, topic matches and possible spelling or word-order corrections go to third-party catalogs for the selected book type. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
 

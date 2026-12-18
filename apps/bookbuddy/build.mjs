@@ -6,6 +6,8 @@ const out = 'src/main/assets/';
 mkdirSync(out, { recursive: true });
 await import('./build-context.mjs');
 await import('./build-subjects.mjs');
+const { picks } = await import('./web/explore.js');
+writeFileSync(out + 'jackets.txt', picks.map((p) => p.coverId).join('\n'));
 copyFileSync('catalog/vectors.bin', out + 'vectors.bin');
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
 for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);

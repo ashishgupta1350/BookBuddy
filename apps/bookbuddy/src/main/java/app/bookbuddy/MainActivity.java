@@ -56,6 +56,7 @@ public class MainActivity extends Activity {
     s.setAllowFileAccess(false);
     s.setAllowContentAccess(false);
     s.setBlockNetworkLoads(true);
+    ExploreCovers jackets = new ExploreCovers(this);
     view.setWebChromeClient(
       new WebChromeClient() {
         public boolean onConsoleMessage(ConsoleMessage m) {
@@ -105,6 +106,9 @@ public class MainActivity extends Activity {
                 default -> "text/plain";
               };
               return new WebResourceResponse(mime, "UTF-8", getAssets().open(p.substring(1)));
+            }
+            if (p.startsWith("/jacket/")) {
+              return new WebResourceResponse("image/jpeg", null, jackets.open(p.substring(8)));
             }
             if (p.matches("/cover/[a-f0-9-]{36}")) {
               String id = p.substring(7);

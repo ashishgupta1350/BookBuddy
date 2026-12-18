@@ -143,8 +143,7 @@ export function activity({ prefs, modal, ico, btn, esc, $, call }) {
  <div class="between calendar-title"><h3>${daily ? 'Daily progress' : s.days + ' active ' + (s.days === 1 ? 'day' : 'days')}</h3><button class="text" data-do="activityToday">Today</button></div>
  ${calendar(start, end)}
  <div class="between"><h3>Books read</h3><button class="text" data-do="goal">Edit goal</button></div>
- ${s.books.map((b) => `<div class="row stats-book"><strong class="fill">${esc(b.title)}</strong><small>${b.pages} pg · ${duration(b.ms)}</small></div>`).join('') || '<p class="hint">Open a book to start your reading timer.</p>'}
- <small class="stats-note">Tap a square to see that day. Page counts are estimated for reflowable books.</small>`,
+ ${s.books.map((b) => `<div class="row stats-book"><strong class="fill">${esc(b.title)}</strong><small>${b.pages} pg · ${duration(b.ms)}</small></div>`).join('')}`,
     );
     if (mode === 'year') {
       const el = $('weeks');

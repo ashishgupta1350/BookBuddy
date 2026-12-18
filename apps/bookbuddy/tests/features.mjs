@@ -131,6 +131,13 @@ console.log(
   'Reading clock, idle, visibility, pages, local midnight, storage, goals and heatmap passed.',
 );
 const cold = recommend([], [], 'today');
+assert.ok(picks.every((p) => /^[1-9]\d{2,8}$/.test(p.coverId)));
+assert.equal(new Set(picks.map((p) => p.coverId)).size, picks.length);
+assert.equal(picks.find((p) => p.title === 'Atomic Habits').coverId, '12539702');
+assert.deepEqual(
+  cold.forYou.map((p) => p.coverId),
+  cold.forYou.map((p) => picks[p.id].coverId),
+);
 assert.equal(cold.shelves.length, 12);
 assert.equal(new Set(cold.forYou.map((p) => p.genre)).size, 8);
 assert.equal(cold.tailored, 0);

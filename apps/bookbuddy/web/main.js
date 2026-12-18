@@ -317,6 +317,18 @@ function row(r) {
  <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></div>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 
+// Restrict downloads to cards near the visible part of each horizontal shelf.
+const jackets = new IntersectionObserver(
+  (entries) => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting || !target.isConnected) continue;
+      jackets.unobserve(target);
+      target.src = '/jacket/' + target.dataset.cover;
+    }
+  },
+  { rootMargin: '110px 0px' },
+);
+
 let genre = -1;
 function explore() {
   const date = new Date(),
@@ -331,7 +343,8 @@ function explore() {
           p,
         ) => `<button class="pick" data-do="pickBook:${p.id}" aria-label="Find ${esc(p.title)} by ${esc(p.author)}">
  <span aria-hidden="true" class="jacket design${p.id % 4}" style="--jacket:${['#174944', '#913f30', '#2f4165', '#713957', '#4d5932', '#713e26', '#38315e'][p.id % 7]}">
- <span>${esc(p.title)}</span>${ico([Mountain, Feather, Sun, Star, Flower2, BookOpen][p.id % 6], 34)}</span>
+ <span>${esc(p.title)}</span>${ico([Mountain, Feather, Sun, Star, Flower2, BookOpen][p.id % 6], 34)}
+ <img class="art" alt="" decoding="async" data-cover="${p.coverId}"></span>
  <strong class="crop">${esc(p.title)}</strong><small class="crop">${esc(p.author)}</small></button>`,
       )
       .join('');
@@ -599,8 +612,10 @@ function transfers() {
 }
 function render() {
   if (current) return;
+  jackets.disconnect();
   app.innerHTML = `<main>${header()}${tab === 'explore' ? explore() : tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
   mini();
+  if (tab === 'explore') app.querySelectorAll('.jacket img').forEach((img) => jackets.observe(img));
   if (tab === 'device') bindDevice();
   if ($('libraryQuery'))
     $('libraryQuery').oninput = (e) => {
@@ -945,7 +960,7 @@ sheet.addEventListener('change', async (e) => {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.9</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
+    `<p>Android preview · 0.1.10</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
