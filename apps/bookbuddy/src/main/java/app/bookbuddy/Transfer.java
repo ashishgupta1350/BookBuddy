@@ -274,7 +274,7 @@ public class Transfer extends Service {
           digest.update(buf, 0, n);
           progress(
             row,
-            "Internet Archive · Track " + (i + 1) + " of " + tracks.length(),
+            "Downloading track " + (i + 1) + " of " + tracks.length(),
             (int) (((done + received) * 100d) / total)
           );
         }

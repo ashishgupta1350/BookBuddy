@@ -1,14 +1,14 @@
-# BookBuddy 0.1.5 for Android
+# BookBuddy 0.1.6 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install BookBuddy-0.1.5.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install BookBuddy-0.1.6.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
-- Books is the default LibGen search. Author restricts the query to the author field. All LibGen includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
+- Books is the default LibGen search. Author restricts the query to the author field. All results includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
 - Open a saved EPUB and tap the center to hide or reveal controls. Use the text menu for typeface, size, color, spacing, margins, alignment and page or scroll mode. Use the magnifier for in-book search, the bookmark icon to save or revisit a position, and the list for chapters. PDF controls support swiping, bookmarks, page navigation and zoom.
-- Audiobook search checks Internet Archive, LibriVox, Project Gutenberg, Find Audiobook, and AudioBookBay in parallel. The first four support direct audio where the catalog exposes downloadable files. AudioBookBay uses BitTorrent. Matching editions appear in one list with source names. Searches can return results while a catalog is offline. Catalog metadata may be incomplete.
+- Audiobook search checks Internet Archive, LibriVox, Project Gutenberg, Find Audiobook, and AudioBookBay in parallel. The first four support direct audio where the catalog exposes downloadable files. AudioBookBay uses BitTorrent. Matching editions appear in one list under BookBuddy's audiobook search. Searches can return results while a catalog is offline. Catalog metadata may be incomplete.
 
 - Editions with direct audio show Play now and Download for offline. The player keeps a stream running when hidden or in the background. The mini player can reopen it, and the full player can start an offline download while listening. Stream seeking uses the current track. AudioBookBay magnet listings require a download.
 - Downloads can show all transfers, ebooks, or audiobooks. Playback supports speed changes, seeking, track navigation and background playback. Track boundaries follow files. An M4B with internal chapters currently appears as one track.

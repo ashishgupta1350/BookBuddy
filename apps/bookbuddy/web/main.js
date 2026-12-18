@@ -50,6 +50,21 @@ const esc = (s) =>
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;');
+function editionInfo(book) {
+  if (book.audio && book.info !== 'Imported' && !/\d/.test(book.info || '')) return '';
+  return book.info === book.source ? '' : book.info;
+}
+function downloadStatus(book) {
+  const detail = book.detail || '';
+  if (
+    book.state === 'error' &&
+    /mirror|catalog unavailable|resolve host|failed to connect|https?:\/\/|archive|libgen|audiobookbay|\b[a-z\d-]+\.(?:com|org|net|io|li|is|lu|bz|vg)\b/i.test(
+      detail,
+    )
+  )
+    return 'Could not get this download. Retry or choose another edition.';
+  return detail.replace(/^.+ · (Track \d+)/, 'Downloading $1');
+}
 const ico = (icon, n = 21) =>
   `<svg width="${n}" height="${n}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icon
     .map(
@@ -234,21 +249,21 @@ function row(r) {
     op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail',
     quickPlay = !!r.audio && !ready && (r.archive || r.direct);
   const pct = Number(storage[r.id + 'pct'] || 0);
-  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.archive ? 'Author unverified' : r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
- <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}${r.audio && r.source && !inShelf ? ` · ${esc(r.source)}` : ''}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+  return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || 'Author unverified')}</small>
+ <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : editionInfo(r))}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
   const suggestions = ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
-  const src = audio ? 'Audiobooks' : 'LibGen';
+  const category = audio ? 'Audiobooks' : 'Ebooks';
   return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
  <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
 
- <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search ${src}" name="query" required maxlength="160" placeholder="Search ${src}" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
+ <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search BookBuddy" name="query" required maxlength="160" placeholder="Search BookBuddy" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
  ${
    !query
      ? audio
-       ? '<p class="hint">Search by title or author across all audiobook sources.</p>'
-       : `<p class="hint">Search ${src} by title or author.</p><section><h2>Explore by author</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
+       ? '<p class="hint">Search by audiobook title or author.</p>'
+       : `<p class="hint">Search by title or author.</p><section><h2>Explore by author</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
  ${
    books.some((b) => b.state === 'ready')
      ? `<section><div class="between"><h2>Recently added</h2><button class="text" data-do="tab:library">See all</button></div>${books
@@ -258,14 +273,14 @@ function discover() {
          .join('')}</section>`
      : `<section><button class="row" data-do="import">${ico(Plus)}<div class="fill"><h3>Open a local file</h3><small>EPUB, PDF, MP3, M4B and more</small></div>${ico(ChevronRight)}</button></section>`
  }`
-     : `<section><div class="between"><h2>${src}</h2><button class="text" data-do="clear">Clear ${ico(X, 16)}</button></div>
+     : `<section><div class="between"><h2>${category}</h2><button class="text" data-do="clear">Clear ${ico(X, 16)}</button></div>
  ${
    audio
      ? ''
      : `<div class="chips">${[
          ['books', 'Books'],
          ['author', 'Author'],
-         ['all', 'All LibGen'],
+         ['all', 'All results'],
        ]
          .map(
            ([key, name]) =>
@@ -275,7 +290,7 @@ function discover() {
  }
  ${
    busy
-     ? '<div class="empty"><div class="load"></div><p>Searching the catalog…</p></div>'
+     ? '<div class="empty"><div class="load"></div><p>Searching…</p></div>'
      : error
        ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
        : `${audio && results.some((r) => r.broadened) ? '<p class="hint">Showing possible title matches. Check the author before downloading.</p>' : ''}<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : audio ? '<p class="hint">No matching recordings here. Try a shorter title or the author’s name.</p>' : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
@@ -453,8 +468,8 @@ function transfers() {
           .map(
             (
               b,
-            ) => `<div class="row"><div class="fill"><button class="row" style="border:none;padding:0" data-do="manage:${b.id}">${cover(b)}<div class="fill"><h3>${esc(b.title)}</h3><small>${esc(b.detail)}</small></div>${ico(MoreHorizontal)}</button>
- ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.source || (b.archive ? 'Internet Archive' : b.audio ? 'Torrent' : 'LibGen')}</small>
+            ) => `<div class="row"><div class="fill"><button class="row" style="border:none;padding:0" data-do="manage:${b.id}">${cover(b)}<div class="fill"><h3>${esc(b.title)}</h3><small>${esc(downloadStatus(b))}</small></div>${ico(MoreHorizontal)}</button>
+ ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'}</small>
  ${b.state === 'working' ? '<button class="text" data-do="pause">Pause</button>' : b.state === 'ready' ? `<button class="text" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'} ${ico(ArrowRight, 16)}</button>` : `<button class="text" data-do="detail:${b.id}">${b.state === 'error' ? 'Retry' : b.audio ? 'Resume' : 'Restart'}</button>`}</div></div></div>`,
           )
           .join('')
@@ -525,7 +540,7 @@ async function search(str, p = 1, reset = true) {
       });
       if (id !== searchId) return;
       if (audio && data.unavailable?.length)
-        audioNotice = 'Unavailable for this search · ' + data.unavailable.join(', ');
+        audioNotice = 'Some results may be missing. Try again in a moment.';
       const rows = audio ? data.rows : groupBooks(data.rows);
       for (let i = 0; i < Math.max(1, rows.length); i += 25)
         searchPages.push({
@@ -539,7 +554,8 @@ async function search(str, p = 1, reset = true) {
     results = batch.rows;
     audioNotice = batch.note || '';
   } catch (e) {
-    if (id === searchId) error = e.message;
+    if (id === searchId)
+      error = 'Search is temporarily unavailable. Check your connection and try again.';
   }
   if (id === searchId) {
     busy = false;
@@ -554,11 +570,11 @@ function detail(b) {
   const ok = b.audio || b.canRead;
   modal(
     b.title,
-    `<p>${esc(b.author || (b.archive ? 'Author unverified' : ''))}<br>${esc(b.format.toUpperCase())} · ${esc(b.info)}</p>
+    `<p>${esc(b.author || 'Author unverified')}<br>${esc([b.format.toUpperCase(), editionInfo(b)].filter(Boolean).join(' · '))}</p>
  ${
    ok
-     ? `<p>${b.archive ? `${esc(b.source || 'Internet Archive')} · ${esc(b.collection)} · ${b.trackCount} ${b.trackCount === 1 ? 'track' : 'tracks'}. Downloads directly to your library. Community uploads may be mislabeled or incomplete.` : b.direct ? `${esc(b.source)}. Downloads directly to your library.` : b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
- <p class="hint">Only download ${b.audio && !b.archive && !b.direct ? 'and share ' : ''}books you have permission to use.</p>${b.archive || b.direct ? `<button class="wide cta" data-do="stream:${b.id}">${ico(Play, 18)} Play now</button>` : ''}<button class="wide cta ${b.archive || b.direct ? 'secondary' : ''}" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive || b.direct ? 'Download for offline' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
+     ? `<p>${b.archive || b.direct ? 'Download this recording to listen offline.' : b.audio ? 'This download uses peer-to-peer sharing. Peers can see your IP address and receive parts of the file while it downloads. Sharing stops when the download ends.' : 'Download this edition to read offline.'}</p>
+ <p class="hint">Only download ${b.audio && !b.archive && !b.direct ? 'and share ' : ''}books you have permission to use.</p>${b.archive || b.direct ? `<button class="wide cta" data-do="stream:${b.id}">${ico(Play, 18)} Play now</button>` : ''}<button class="wide cta ${b.archive || b.direct ? 'secondary' : ''}" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive || b.direct ? 'Download for offline' : b.audio ? 'Download audiobook' : 'Download ebook'}</button>`
      : '<p>Choose a different edition. This format isn’t supported by the reader yet.</p>'
  }`,
   );
@@ -566,7 +582,7 @@ function detail(b) {
 function manage(b) {
   modal(
     b.title,
-    `<p>${esc(b.detail)}</p>${
+    `<p>${esc(downloadStatus(b))}</p>${
       b.state === 'working'
         ? '<button class="cta wide" data-do="pause">Pause download</button>'
         : `${b.state === 'ready' ? `<button class="wide cta" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'}</button>` : `<button class="wide cta" data-do="detail:${b.id}">Try again</button>`}
@@ -577,7 +593,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.5</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.6</p><p>Your library stays on this device. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><button class="row" data-do="notice:license">License</button>`,
   );
 }
 
@@ -1046,10 +1062,7 @@ document.addEventListener('click', async (e) => {
       about();
       break;
     case 'notice':
-      modal(
-        id === 'license' ? 'License' : 'Credits',
-        '<pre>' + esc(await (await fetch('/' + id + '.txt')).text()) + '</pre>',
-      );
+      modal('License', '<pre>' + esc(await (await fetch('/license.txt')).text()) + '</pre>');
       break;
     case 'import':
       await call('pick');
