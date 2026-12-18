@@ -200,6 +200,7 @@ public class MainActivity extends Activity {
         return Shelf.list(this);
       case "download":
         JSONObject book = Shelf.db(this).contains(id) ? Shelf.read(this, id) : hits.get(id);
+        if (book == null) book = Player.streamRecord(id);
         if (book == null) throw new IOException("Please search again");
         if (book.optString("state").equals("ready")) throw new IOException("Already saved");
         if (!book.optBoolean("audio") && !book.optBoolean("canRead")) throw new IOException(
@@ -229,6 +230,36 @@ public class MainActivity extends Activity {
         return deviceBooks.open(id);
       case "deviceDelete":
         return deviceBooks.remove(r.getJSONArray("ids"));
+      case "deviceAuto":
+        if (!r.getBoolean("enabled")) {
+          deviceBooks.setAuto(false);
+          return false;
+        }
+        if (deviceBooks.permission()) {
+          deviceBooks.setAuto(true);
+          return true;
+        }
+        if (Build.VERSION.SDK_INT >= 30) {
+          Intent i = new Intent(
+            android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+            Uri.parse("package:" + getPackageName())
+          );
+          try {
+            startActivityForResult(i, 9);
+          } catch (ActivityNotFoundException e) {
+            startActivityForResult(
+              new Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION),
+              9
+            );
+          }
+        } else requestPermissions(
+          new String[] {
+            android.Manifest.permission.READ_EXTERNAL_STORAGE,
+            android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+          },
+          9
+        );
+        return JSONObject.NULL;
       case "chooseFolder":
         startActivityForResult(
           new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
@@ -251,11 +282,23 @@ public class MainActivity extends Activity {
           stopService(new Intent(this, Player.class));
           break;
         }
-        JSONObject row = Shelf.read(this, id);
-        if (!row.optBoolean("audio") || !row.optString("state").equals("ready")) throw new IOException(
-          "Missing audio"
-        );
+        if (id.isEmpty()) throw new IOException("Choose an audiobook");
         Intent i = new Intent(this, Player.class).setAction(action).putExtra("id", id);
+        if ("stream".equals(action)) {
+          JSONObject row = hits.get(id);
+          if (row == null) row = Player.streamRecord(id);
+          if (
+            row == null || !row.optBoolean("audio") || (!row.optBoolean("archive") && !row.has("direct"))
+          ) throw new IOException("This edition has no direct stream");
+          String data = row.toString();
+          if (data.length() > 200000) throw new IOException("This edition is too large to stream");
+          i.putExtra("stream", data);
+        } else if (Player.streamRecord(id) == null) {
+          JSONObject row = Shelf.read(this, id);
+          if (!row.optBoolean("audio") || !row.optString("state").equals("ready")) throw new IOException(
+            "Missing audio"
+          );
+        }
         if (r.has("track")) i.putExtra("track", r.getInt("track")).putExtra("ms", r.getInt("ms"));
         if (r.has("speed")) i.putExtra("speed", (float) r.getDouble("speed"));
         startForegroundService(i);
@@ -307,6 +350,10 @@ public class MainActivity extends Activity {
   @Override
   public void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
+    if (code == 9) {
+      applyAutomaticScan();
+      return;
+    }
     if (result != RESULT_OK || data == null || data.getData() == null) return;
     if (code == 7) {
       openUri(data.getData());
@@ -321,6 +368,18 @@ public class MainActivity extends Activity {
     } catch (Exception e) {
       script("window.importFailed('Android could not grant access to that folder')");
     }
+  }
+
+  private void applyAutomaticScan() {
+    boolean allowed = deviceBooks.permission();
+    deviceBooks.setAuto(allowed);
+    script("window.autoChanged(" + allowed + ")");
+  }
+
+  @Override
+  public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+    super.onRequestPermissionsResult(code, permissions, results);
+    if (code == 9) applyAutomaticScan();
   }
 
   public void onBackPressed() {

@@ -40,7 +40,6 @@ import '../../../packages/foliate-js/view.js';
 import { DocumentLoader } from '../../readest-app/src/libs/document.ts';
 import { themes } from '../../readest-app/src/styles/themes.ts';
 import { AudiobookTimeline } from '../../readest-app/src/services/audiobook/AudiobookTimeline.ts';
-import { formatDuration } from '../../readest-app/src/utils/duration.ts';
 
 const $ = (id) => document.getElementById(id),
   app = $('app'),
@@ -99,6 +98,7 @@ let tab = 'discover',
   current = null,
   playing = {},
   libFilter = 'all',
+  downloadFilter = 'all',
   position = 0;
 const storage = localStorage;
 const brand = `<div class="word"><svg width="32" height="32" viewBox="0 0 32 32"><rect rx="10" width="32" height="32" fill="#12584a"/><path fill="#fff8e8" d="M5 9Q10 8 15 11V25Q10 22 5 23ZM17 11Q22 8 27 9V23Q22 22 17 25Z"/><path fill="#ef945e" d="M20 7H24V16L22 14L20 16Z"/></svg>BookBuddy</div>`;
@@ -231,10 +231,11 @@ function row(r) {
   const b = record(r.id),
     ready = b?.state === 'ready',
     inShelf = tab === 'library',
-    op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail';
+    op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail',
+    quickPlay = !!r.audio && !ready && (r.archive || r.direct);
   const pct = Number(storage[r.id + 'pct'] || 0);
   return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.archive ? 'Author unverified' : r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
- <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}${r.audio && r.source && !inShelf ? ` · ${esc(r.source)}` : ''}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+ <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}${r.audio && r.source && !inShelf ? ` · ${esc(r.source)}` : ''}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : quickPlay ? btn('stream:' + r.id, Play, 'Play now', 'round tiny', 18) : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
   const suggestions = ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
@@ -294,9 +295,10 @@ const selected = new Set();
 function device() {
   const formats = [...new Set(local.rows.map((b) => b.format))].sort();
   return `<div class="between"><h1>On device</h1><button class="text" data-do="folder">${ico(Plus, 17)} Add folder</button></div>
-  <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : 'Choose a folder to find ebooks and audio files on this device.'}</p>
+  <div class="between auto-scan"><div><h3>Automatic scan</h3><small>${local.auto ? 'Shared storage access is on' : 'Find books in shared storage'}</small></div><button class="text" data-do="${local.auto ? 'autoOff' : 'autoPrompt'}">${local.auto ? 'Turn off' : 'Turn on'}</button></div>
+  <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : local.auto ? 'You can also add a folder.' : 'Choose a folder to find ebooks and audio files on this device.'}</p>
   ${
-    local.folders.length
+    local.folders.length || local.auto
       ? `<div class="device-filters"><input id="localQuery" type="search" placeholder="Search files" aria-label="Search files" value="${esc(localQuery)}"><select id="localType" aria-label="File format"><option value="all">All formats</option>${formats.map((f) => `<option ${f === localFilter ? 'selected' : ''} value="${esc(f)}">${esc(f.toUpperCase())}</option>`).join('')}</select></div>
   <div class="between"><button class="text" data-do="selectFiles">${selecting ? 'Done' : 'Select files'}</button><button class="text" data-do="refreshFiles">Refresh</button></div>`
       : ''
@@ -331,7 +333,9 @@ function renderDeviceRows() {
     (rows.length > deviceLimit
       ? `<button class="wide cta secondary" data-do="moreFiles">Show more files (${rows.length - deviceLimit})</button>`
       : '') +
-    (!rows.length && !localBusy && local.folders.length ? '<p class="hint">No files match.</p>' : '');
+    (!rows.length && !localBusy && (local.folders.length || local.auto)
+      ? '<p class="hint">No files match.</p>'
+      : '');
 }
 
 function bindDevice() {
@@ -388,8 +392,21 @@ function empty(i, t, p, label) {
   return `<div class="empty">${ico(i, 36)}<h2>${t}</h2><p>${p}</p><button class="cta" data-do="tab:discover">${label} ${ico(ArrowRight, 17)}</button></div>`;
 }
 function transfers() {
-  const rows = books.filter((b) => b.state !== 'ready' || b.info !== 'Imported');
-  return `<h1>Downloads</h1>${
+  const rows = books.filter(
+    (b) =>
+      (b.state !== 'ready' || b.info !== 'Imported') &&
+      (downloadFilter === 'all' || b.audio === (downloadFilter === 'audio')),
+  );
+  return `<h1>Downloads</h1><div class="chips" aria-label="Download type">${[
+    ['all', 'All'],
+    ['ebooks', 'Ebooks'],
+    ['audio', 'Audiobooks'],
+  ]
+    .map(
+      ([key, name]) =>
+        `<button data-do="downloadFilter:${key}" aria-pressed="${downloadFilter === key}" class="${downloadFilter === key ? 'chosen' : ''}">${name}</button>`,
+    )
+    .join('')}</div>${
     rows.length
       ? rows
           .map(
@@ -402,7 +419,11 @@ function transfers() {
           .join('')
       : empty(
           Download,
-          'No downloads yet',
+          downloadFilter === 'audio'
+            ? 'No audiobook downloads'
+            : downloadFilter === 'ebooks'
+              ? 'No ebook downloads'
+              : 'No downloads yet',
           'Track progress here while your books are being saved.',
           'Explore books',
         )
@@ -422,9 +443,9 @@ function render() {
 function mini() {
   if (!$('mini')) return;
   app.classList.toggle('listening', !!playing.id);
-  let b = record(playing.id);
+  const b = playing.streaming ? playing.book : record(playing.id);
   $('mini').innerHTML = b
-    ? `<div class="mini"><button class="fill" data-do="open:${b.id}">${ico(Headphones)}<strong>${esc(b.title)}</strong></button>${btn('toggle', playing.playing ? Pause : Play, 'Play or pause', 'flat')}${btn('stop', X, 'Stop audio', 'flat')}</div>`
+    ? `<div class="mini"><button class="fill" data-do="resumePlayer">${ico(Headphones)}<strong>${esc(b.title)}</strong></button>${btn('toggle', playing.wantPlay ? Pause : Play, 'Play or pause', 'flat')}${btn('stop', X, 'Stop audio', 'flat')}</div>`
     : '';
 }
 async function refresh() {
@@ -496,7 +517,7 @@ function detail(b) {
  ${
    ok
      ? `<p>${b.archive ? `${esc(b.source || 'Internet Archive')} · ${esc(b.collection)} · ${b.trackCount} ${b.trackCount === 1 ? 'track' : 'tracks'}. Downloads directly to your library. Community uploads may be mislabeled or incomplete.` : b.direct ? `${esc(b.source)}. Downloads directly to your library.` : b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
- <p class="hint">Only download ${b.audio && !b.archive && !b.direct ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive || b.direct ? 'Download audio' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
+ <p class="hint">Only download ${b.audio && !b.archive && !b.direct ? 'and share ' : ''}books you have permission to use.</p>${b.archive || b.direct ? `<button class="wide cta" data-do="stream:${b.id}">${ico(Play, 18)} Play now</button>` : ''}<button class="wide cta ${b.archive || b.direct ? 'secondary' : ''}" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive || b.direct ? 'Download for offline' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
      : '<p>Choose a different edition. This format isn’t supported by the reader yet.</p>'
  }`,
   );
@@ -515,7 +536,7 @@ function manage(b) {
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.3</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.4</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
   );
 }
 
@@ -756,50 +777,86 @@ const stamp = (s) => {
   return (hours ? hours + ':' : '') + pad(Math.floor(secs / 60) % 60) + ':' + pad(secs % 60);
 };
 const send = (action, opts = {}) => call('audio', { id: current?.id || playing.id, action, ...opts });
+function trackLabels() {
+  return current?.stream ? playing.book?.files || [] : current?.files || [];
+}
 function seek(sec) {
+  if (current?.stream)
+    return send('seek', { track: playing.track || 0, ms: Math.floor(Math.max(0, sec) * 1000) });
   const { trackIndex, offset } = timeline.locate(sec);
   return send('seek', { track: trackIndex, ms: Math.floor(offset * 1000) });
 }
 function renderAudio() {
   if (!$('transport')) return;
-  const s = playing.id === current.id ? playing : { track: 0, ms: 0, speed: 1 };
-  const elapsed = timeline.toGlobal(s.track, s.ms / 1000);
-  if (!dragging) $('tracktime').value = elapsed;
+  const state = playing.id === current.id ? playing : {};
+  const streamed = current.stream,
+    track = state.track || 0,
+    seconds = (state.ms || 0) / 1000;
+  const elapsed = streamed ? seconds : timeline.toGlobal(track, seconds);
+  const duration = streamed ? (state.duration || 0) / 1000 : timeline.duration;
+  if (!dragging) {
+    $('tracktime').max = duration;
+    $('tracktime').value = elapsed;
+    $('tracktime').disabled = !duration;
+  }
   $('elapsed').textContent = stamp(elapsed);
-  $('playIcon').innerHTML = ico(s.playing ? Pause : Play, 33);
-  $('rate').textContent = (s.speed || 1) + '×';
+  $('audioLength').textContent = duration ? stamp(duration) : '';
+  $('playIcon').innerHTML = ico(state.playing || (state.buffering && state.wantPlay) ? Pause : Play, 33);
+  $('rate').textContent = (state.speed || 1) + '×';
+  const count = trackLabels().length;
   $('filename').textContent =
-    current.files.length > 1
-      ? `Track ${s.track + 1} of ${current.files.length}`
-      : current.format.toUpperCase();
-  if (timeline.duration && s.playing)
-    storage[current.id + 'pct'] = Math.round((100 * elapsed) / timeline.duration);
+    state.error ||
+    (state.buffering
+      ? 'Buffering…'
+      : count > 1
+        ? `Track ${track + 1} of ${count}`
+        : current.format.toUpperCase());
+  $('trackList').disabled = !count;
+  if (streamed) {
+    const download = $('saveStream'),
+      saved = record(current.id);
+    download.disabled = !!saved && ['working', 'ready'].includes(saved.state);
+    download.textContent =
+      saved?.state === 'ready'
+        ? 'Saved offline'
+        : saved?.state === 'working'
+          ? 'Downloading…'
+          : 'Download for offline';
+  } else if (duration && state.playing)
+    storage[current.id + 'pct'] = Math.round((100 * elapsed) / duration);
 }
 async function player(b) {
+  dragging = false;
   let offset = 0;
   timeline = new AudiobookTimeline(
-    b.times.map((duration) => {
+    (b.times || []).map((duration) => {
       const startOffset = offset;
       offset += duration;
       return { duration, startOffset };
     }),
     [],
   );
-  const duration = formatDuration(Math.round(timeline.duration / 60), (key, v) =>
-    key.replace(/{{(\w+)}}/g, (_, s) => v[s]),
+  const trackButton = btn('tracks', List, 'Tracks', 'round flat').replace(
+    '<button ',
+    '<button id="trackList" ',
   );
-  app.innerHTML = `<div class="player"><div class="bar">${btn('back', ChevronLeft, 'Hide player', 'round flat')}<strong>Now playing</strong>${btn('tracks', List, 'Tracks', 'round flat')}</div>
- ${cover(b, true)}<div><h2 class="lead crop">${esc(b.title)}</h2><p class="crop">${esc(b.author)}</p></div>
- <div><small id="filename"></small><input aria-label="Listening position" id="tracktime" type="range" min="0" max="${timeline.duration}" step="0.1"><div class="between"><small id="elapsed"></small><small>${stamp(timeline.duration)}</small></div></div>
- <div class="line transport" id="transport">${btn('skip:-1', SkipBack, 'Previous track', 'flat')}<button data-do="jump:-15">${ico(RotateCcw, 17)}15</button><button class="play" aria-label="Play or pause" id="playIcon" data-do="toggle"></button><button data-do="jump:30">30${ico(RotateCw, 17)}</button>${btn('skip:1', SkipForward, 'Next track', 'flat')}</div>
- <div class="between"><button class="round" id="rate" data-do="speed"></button><small>${duration} · Offline</small>${btn('stop', StopCircle, 'Stop playback')}</div></div>`;
-  $('tracktime').oninput = () => (dragging = true);
+  app.innerHTML = `<div class="player ${b.stream ? 'stream-player' : ''}"><div class="bar">${btn('back', ChevronLeft, 'Hide player', 'round flat')}<strong>Now playing</strong>${trackButton}</div>
+  ${cover(b, true)}<div><h2 class="lead crop">${esc(b.title)}</h2><p class="crop">${esc(b.author)}</p></div>
+  <div><small id="filename" role="status"></small><input aria-label="Listening position" id="tracktime" type="range" min="0" max="0" step="0.1"><div class="between"><small id="elapsed"></small><small id="audioLength"></small></div></div>
+  <div class="line transport" id="transport">${btn('skip:-1', SkipBack, 'Previous track', 'flat')}<button data-do="jump:-15">${ico(RotateCcw, 17)}15</button><button class="play" aria-label="Play or pause" id="playIcon" data-do="toggle"></button><button data-do="jump:30">30${ico(RotateCw, 17)}</button>${btn('skip:1', SkipForward, 'Next track', 'flat')}</div>
+  <div class="between"><button class="round" id="rate" data-do="speed"></button><small>${b.stream ? 'Streaming' : 'Offline'}</small>${btn('stop', StopCircle, 'Stop playback')}</div>
+  ${b.stream ? `<button class="wide cta secondary" id="saveStream" data-do="download:${b.id}">Download for offline</button>` : ''}</div>`;
+  $('tracktime').oninput = () => {
+    dragging = true;
+  };
   $('tracktime').onchange = (e) => {
     dragging = false;
     seek(+e.target.value);
   };
   renderAudio();
-  if (playing.id !== b.id) await send('toggle');
+  if (playing.id !== b.id || Boolean(playing.streaming) !== Boolean(b.stream)) {
+    await send(b.stream ? 'stream' : 'local');
+  }
 }
 window.back = () => {
   if (sheet.open) sheet.close();
@@ -817,6 +874,10 @@ window.imported = async (b) => {
   await openBook(record(b.id) || b);
 };
 window.importFailed = toast;
+window.autoChanged = (allowed) => {
+  if (!allowed) toast('Automatic scan needs Android file access');
+  refreshDevice();
+};
 window.folderChanged = () => {
   go('device');
   refreshDevice();
@@ -842,6 +903,21 @@ document.addEventListener('click', async (e) => {
   )
     sheet.close();
   switch (op) {
+    case 'autoPrompt':
+      modal(
+        'Find books automatically',
+        `<p>Allow file access in Android settings so BookBuddy can find ebooks and audio in shared storage.</p><button class="wide cta" data-do="autoOn">Open Android settings</button>`,
+      );
+      break;
+    case 'autoOn':
+      if (await call('deviceAuto', { enabled: true })) await refreshDevice();
+      break;
+    case 'autoOff':
+      await call('deviceAuto', { enabled: false });
+      selecting = false;
+      selected.clear();
+      await refreshDevice();
+      break;
     case 'folder':
       await call('chooseFolder');
       break;
@@ -960,8 +1036,30 @@ document.addEventListener('click', async (e) => {
       delete storage[id + 'marks'];
       await refresh();
       break;
+    case 'downloadFilter':
+      downloadFilter = id;
+      render();
+      break;
+    case 'resumePlayer': {
+      const item = playing.streaming ? { ...playing.book, stream: true } : record(playing.id);
+      if (item) await openBook(item);
+      break;
+    }
+    case 'stream':
+      {
+        const remote = results.find((r) => r.id === id) || b;
+        if (remote) await openBook({ ...remote, stream: true });
+      }
+      break;
     case 'download':
       await call('download', { id });
+      if (current?.stream) {
+        await refresh();
+        renderAudio();
+        toast('Downloading for offline listening');
+        break;
+      }
+      if (downloadFilter !== 'all') downloadFilter = b?.audio ? 'audio' : 'ebooks';
       tab = 'transfers';
       await refresh();
       scrollTo(0, 0);
@@ -1063,7 +1161,7 @@ document.addEventListener('click', async (e) => {
     case 'tracks':
       modal(
         'Tracks',
-        current.files
+        trackLabels()
           .map(
             (f, i) =>
               `<button class="row" data-do="track:${i}">${i + 1}. ${esc(f.split('/').pop())}</button>`,
@@ -1072,11 +1170,16 @@ document.addEventListener('click', async (e) => {
       );
       break;
     case 'jump':
-      await seek(timeline.toGlobal(playing.track, playing.ms / 1000) + Number(id));
+      if (current?.stream && !playing.duration) break;
+      await seek(
+        (current?.stream
+          ? (playing.ms || 0) / 1000
+          : timeline.toGlobal(playing.track || 0, (playing.ms || 0) / 1000)) + Number(id),
+      );
       break;
     case 'skip':
       await send('seek', {
-        track: Math.min(current.files.length - 1, Math.max(0, (playing.track || 0) + Number(id))),
+        track: Math.min(trackLabels().length - 1, Math.max(0, (playing.track || 0) + Number(id))),
         ms: 0,
       });
       break;
@@ -1084,7 +1187,8 @@ document.addEventListener('click', async (e) => {
       await send('seek', { track: +id, ms: 0 });
       break;
     case 'toggle':
-      await send('toggle');
+      if (current?.audio && !playing.id) await send(current.stream ? 'stream' : 'local');
+      else await send('toggle');
       break;
     case 'stop':
       await send('stop');
@@ -1106,7 +1210,7 @@ document.addEventListener('click', async (e) => {
 setInterval(async () => {
   const previous = playing;
   playing = await call('status');
-  if (previous.id !== playing.id || previous.playing !== playing.playing) mini();
+  if (previous.id !== playing.id || previous.wantPlay !== playing.wantPlay) mini();
   if (current?.audio) renderAudio();
   if (books.some((b) => b.state === 'working')) {
     const updated = await call('list');

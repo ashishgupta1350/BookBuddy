@@ -29,6 +29,10 @@ final class Catalog {
   }
 
   static HttpsURLConnection open(String src, String ref) throws Exception {
+    return open(src, ref, false);
+  }
+
+  private static HttpsURLConnection open(String src, String ref, boolean head) throws Exception {
     URL url = new URL(src);
     for (int n = 0; n < 6; n++) {
       if (
@@ -48,6 +52,7 @@ final class Catalog {
       c.setConnectTimeout(BAY.contains(url.getHost()) ? 5000 : 9000);
       c.setReadTimeout(20000);
       c.setInstanceFollowRedirects(false);
+      if (head) c.setRequestMethod("HEAD");
       c.setRequestProperty(
         "User-Agent",
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
@@ -61,6 +66,30 @@ final class Catalog {
       url = new URL(url, next);
     }
     throw new IOException("Too many redirects");
+  }
+
+  static String streamAddress(String url) throws Exception {
+    URL source = new URL(url);
+    boolean archive =
+      "archive.org".equals(source.getHost()) && source.getPath().startsWith("/download/");
+    if (!archive && !AudioSources.trustedTrack(url)) throw new IOException("Unknown streaming source");
+    HttpsURLConnection connection = open(url, null, true);
+    try {
+      URL target = connection.getURL();
+      String host = target.getHost();
+      if (
+        archive
+          ? !(host.equals("archive.org") || host.endsWith(".archive.org"))
+          : !AudioSources.trustedTrack(target.toString())
+      ) throw new IOException("Unexpected audio host");
+      String mime = Objects.toString(connection.getContentType(), "").toLowerCase(Locale.ROOT);
+      if (
+        !mime.startsWith("audio/") && !mime.startsWith("application/octet-stream")
+      ) throw new IOException("The host did not return audio");
+      return target.toString();
+    } finally {
+      connection.disconnect();
+    }
   }
 
   static Document html(String src, String ref) throws Exception {

@@ -1,8 +1,13 @@
 package app.bookbuddy;
 
 import android.content.*;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
+import android.os.Environment;
+import android.os.storage.StorageManager;
+import android.os.storage.StorageVolume;
 import android.provider.DocumentsContract;
 import android.provider.DocumentsContract.Document;
 import android.provider.OpenableColumns;
@@ -17,11 +22,30 @@ final class DeviceBooks {
   private final ContentResolver resolver;
   private final Map<String, Uri> listed = new java.util.concurrent.ConcurrentHashMap<>();
   private final Set<String> writable = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+  private record ScannedFile(File file, String key) {}
+
+  private final Map<String, ScannedFile> automatic = new HashMap<>();
   private static final int LIMIT = 16000;
 
   DeviceBooks(Context context) {
     this.context = context;
     resolver = context.getContentResolver();
+  }
+
+  boolean permission() {
+    return Build.VERSION.SDK_INT >= 30
+      ? Environment.isExternalStorageManager()
+      : context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) ==
+          PackageManager.PERMISSION_GRANTED;
+  }
+
+  boolean autoEnabled() {
+    return permission() && context.getSharedPreferences("device", 0).getBoolean("auto", false);
+  }
+
+  void setAuto(boolean value) {
+    context.getSharedPreferences("device", 0).edit().putBoolean("auto", value).apply();
   }
 
   private static String format(String name) {
@@ -112,14 +136,103 @@ final class DeviceBooks {
       }
       partial |= scanned >= LIMIT;
     }
+    automatic.clear();
+    if (autoEnabled()) partial |= scanShared(books, uris.keySet());
     listed.clear();
     listed.putAll(uris);
     writable.clear();
     writable.addAll(deletable);
-    return new JSONObject().put("rows", books).put("folders", folders).put("partial", partial);
+    return new JSONObject()
+      .put("rows", books)
+      .put("folders", folders)
+      .put("partial", partial)
+      .put("auto", autoEnabled());
   }
 
-  JSONObject open(String id) throws Exception {
+  private boolean scanShared(JSONArray books, Set<String> granted) throws Exception {
+    Map<String, File> roots = new LinkedHashMap<>();
+    roots.put("primary", Environment.getExternalStorageDirectory());
+    if (Build.VERSION.SDK_INT >= 30) {
+      StorageManager manager = context.getSystemService(StorageManager.class);
+      for (StorageVolume volume : manager.getStorageVolumes()) {
+        if (!volume.isPrimary() && volume.getUuid() != null && volume.getDirectory() != null) roots.put(
+          volume.getUuid(),
+          volume.getDirectory()
+        );
+      }
+    }
+    int scanned = 0;
+    for (Map.Entry<String, File> volume : roots.entrySet()) {
+      File root = volume.getValue().getCanonicalFile();
+      String prefix = root.getPath() + File.separator;
+      ArrayDeque<File> folders = new ArrayDeque<>();
+      folders.add(root);
+      while (!folders.isEmpty()) {
+        File dir = folders.removeFirst();
+        if (
+          !dir.equals(root) &&
+          (!dir.getCanonicalPath().startsWith(prefix) ||
+            java.nio.file.Files.isSymbolicLink(dir.toPath()))
+        ) continue;
+        File[] files = dir.listFiles();
+        if (files == null) continue;
+        for (File file : files) {
+          if (++scanned > LIMIT) return true;
+          String name = file.getName();
+          if (name.startsWith(".") || java.nio.file.Files.isSymbolicLink(file.toPath())) continue;
+          if (file.isDirectory()) {
+            if (
+              dir.equals(root) && (name.equalsIgnoreCase("Android") || name.equalsIgnoreCase("LOST.DIR"))
+            ) continue;
+            folders.addLast(file);
+            continue;
+          }
+          String fmt = format(name);
+          if (fmt.isEmpty() || !file.isFile()) continue;
+          String canonical = file.getCanonicalPath();
+          if (!canonical.startsWith(prefix)) continue;
+          String relative = canonical.substring(prefix.length());
+          String key = fileKey(volume.getKey(), relative),
+            id = uuid(key);
+          if (granted.contains(id) || automatic.containsKey(id)) continue;
+          automatic.put(id, new ScannedFile(file, key));
+          String folder = dir.equals(root)
+            ? volume.getKey().equals("primary")
+              ? "Internal storage"
+              : volume.getKey()
+            : dir.getCanonicalPath().substring(prefix.length());
+          books.put(
+            new JSONObject()
+              .put("id", id)
+              .put("title", name.substring(0, name.lastIndexOf('.')))
+              .put("format", fmt)
+              .put("folder", folder)
+              .put("bytes", file.length())
+              .put("canDelete", dir.canWrite())
+          );
+        }
+      }
+    }
+    return false;
+  }
+
+  private static String fileKey(String volume, String relative) {
+    return "com.android.externalstorage.documents/" + volume + ":" + relative;
+  }
+
+  private static String uuid(String key) {
+    return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+  }
+
+  synchronized JSONObject open(String id) throws Exception {
+    ScannedFile item = autoEnabled() ? automatic.get(id) : null;
+    if (item != null) {
+      File file = item.file();
+      if (!file.isFile() || !file.getCanonicalFile().equals(file)) throw new IOException(
+        "File moved or removed"
+      );
+      return importCopy(file.getName(), item.key(), () -> new FileInputStream(file));
+    }
     Uri uri = listed.get(id);
     if (uri == null) throw new IOException("Refresh the folder and try again");
     return importBook(uri);
@@ -132,7 +245,14 @@ final class DeviceBooks {
       String id = ids.getString(i);
       Uri uri = listed.get(id);
       try {
-        if (uri != null && writable.contains(id) && DocumentsContract.deleteDocument(resolver, uri)) {
+        ScannedFile item = autoEnabled() ? automatic.get(id) : null;
+        File file = item == null ? null : item.file();
+        if (file != null && file.isFile() && file.getCanonicalFile().equals(file) && file.delete()) {
+          automatic.remove(id);
+          removed++;
+        } else if (
+          uri != null && writable.contains(id) && DocumentsContract.deleteDocument(resolver, uri)
+        ) {
           listed.remove(id);
           writable.remove(id);
           removed++;
@@ -163,11 +283,19 @@ final class DeviceBooks {
       );
       name = cursor.getString(0);
     }
+    return importCopy(name, key(uri), () -> resolver.openInputStream(uri));
+  }
+
+  private interface OpenFile {
+    InputStream open() throws IOException;
+  }
+
+  private JSONObject importCopy(String name, String key, OpenFile source) throws Exception {
     String fmt = name == null ? "" : format(name);
     if (fmt.isEmpty()) throw new IOException("This file type is unsupported");
     boolean audio = Catalog.AUDIO.contains(fmt);
     JSONObject row = Catalog.item(
-      key(uri),
+      key,
       audio,
       name.substring(0, name.lastIndexOf('.')),
       "On this device",
@@ -187,10 +315,7 @@ final class DeviceBooks {
     try {
       long size = 0,
         max = audio ? 4L * 1024 * 1024 * 1024 : 512L * 1024 * 1024;
-      try (
-        InputStream input = resolver.openInputStream(uri);
-        OutputStream output = new FileOutputStream(book)
-      ) {
+      try (InputStream input = source.open(); OutputStream output = new FileOutputStream(book)) {
         if (input == null) throw new IOException("Android returned no file data");
         byte[] bytes = new byte[65536];
         int read;

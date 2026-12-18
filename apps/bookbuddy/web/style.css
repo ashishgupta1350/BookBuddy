@@ -806,3 +806,16 @@ dialog:focus {
 nav button {
   min-width: 0;
 }
+.auto-scan {
+  margin: 14px 0 2px;
+  padding: 12px 14px;
+  background: var(--pale);
+  border-radius: 14px;
+  gap: 12px;
+}
+.player #saveStream {
+  margin: 2px auto 0;
+}
+.stream-player .cover.big {
+  width: min(52vw, 27dvh, 203px);
+}
