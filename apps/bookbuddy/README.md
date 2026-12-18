@@ -1,22 +1,22 @@
-# BookBuddy 0.1.2 for Android
+# BookBuddy 0.1.3 for Android
 
 This test build uses Readest v0.12.26. Its Android app lives in `apps/bookbuddy`. It bundles Readest's document loader, Zip configuration, theme engine, audiobook timeline, duration formatting and pinned Readest fork of foliate-js. BookBuddy replaces the upstream Next.js/Tauri interface with a local WebView and native Android services. The full upstream app, cloud features, accounts, billing and analytics are excluded from the APK.
 
 ## Trying the app
 
-Install BookBuddy-0.1.2.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
+Install BookBuddy-0.1.3.apk on Android 9 or higher with an up-to-date Android System WebView. The package is app.bookbuddy and can coexist with Readest. This APK uses a development signing certificate.
 
 - Books is the default LibGen search. Author restricts the query to the author field. All LibGen includes journals. BookBuddy ranks titles, authors and readable formats across up to three result pages. It groups likely editions by title, language and author within each batch. Tap a result to select a format, then a file by size and year. The catalog supplies cover thumbnails where available.
 - Open a saved EPUB and tap the center to hide or reveal controls. Use the text menu for typeface, size, color, spacing, margins, alignment and page or scroll mode. Use the magnifier for in-book search, the bookmark icon to save or revisit a position, and the list for chapters. PDF controls support swiping, bookmarks, page navigation and zoom.
-- Audiobooks defaults to Internet Archive. It searches public audio collections including LibriVox. Choose a recording, check the author, running time and size, then use Download audio. Each track downloads over HTTPS and is checked against the size and MD5 supplied by the catalog. Completed tracks are reused on retry. Community metadata can be incomplete or inaccurate. Short community recordings under 30 minutes with known durations are filtered out. Availability and rights vary by recording.
-- AudioBookBay remains a separate choice. The app skips redundant mirrors on the same IP after a timeout. An unreachable host does not establish that a title is missing. Choose listings with uncompressed MP3 or M4B files and review the peer-sharing disclosure before starting.
+- Audiobook search checks Internet Archive, LibriVox, Project Gutenberg, Find Audiobook, and AudioBookBay in parallel. The first four support direct audio where the catalog exposes downloadable files. AudioBookBay uses BitTorrent. Matching editions appear in one list with source names. Searches can return results while a catalog is offline. Catalog metadata may be incomplete.
+
 - Downloads shows progress, pause and retry controls. Playback supports speed changes, seeking, track navigation and background playback. Track boundaries follow files. An M4B with internal chapters currently appears as one track.
-- The plus button imports one file from your phone. Copies stay in app-private storage and are erased on uninstall. You can remove an individual copy from its library menu. Uninstalling does not remove originals selected in the system picker.
+- On device reads ebook and audio files in folders you add through Android. Search by file name or filter by format. Opening a file saves a copy in Library. Select files in On device to delete the originals when Android grants write access. Remove from library deletes BookBuddy's copy. The plus button also opens an individual file from Android's picker.
 - One transfer runs at a time. Paused ebooks restart and torrents recheck local pieces on resume. No progress for five minutes stops a torrent until you retry. The ebook transfer cap is 512 MiB. Very large books may exceed the device's memory. This release does not unpack audiobook archives, remove DRM or support every catalog file type.
 
 ## Network and privacy
 
-Search terms go to the chosen third-party catalog and may go to another host for the same catalog if the first fails. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
+Search terms go to third-party catalogs for the selected book type. Search and download hosts can change or stop responding. Advertisements, external pages and remote scripts are not displayed. The app has no third-party ad SDK, subscription requirement, cloud account, paid resolver or developer-operated server.
 
 Direct BitTorrent exposes your IP address to peers and may upload pieces during the transfer. Sharing ends when the transfer stops. No proxy or VPN is bundled. Network and carrier data charges can apply. Use only files you have permission to download and, for torrents, share. Catalog results do not establish rights. To avoid peer traffic, use local imports or direct ebooks.
 
@@ -37,7 +37,7 @@ The result is `build/outputs/apk/release/BookBuddy-release.apk`. Running build.m
 
 ## Tests
 
-Use a disposable Android emulator. The test harness adds synthetic PDF and WAV entries to its app data and checks live AudioBookBay search and magnet extraction. For the torrent fixture, two sessions bind only to loopback with discovery disabled. No public audiobook swarm is joined. For a search-only run, pass `-e audioTitles "Title One,Title Two"` before the instrumentation component. Add `-e catalog archive` for Internet Archive. Connection errors leave availability unknown. The standalone tests in `tests/SearchChecks.java` use a desktop JDK with jsoup and org.json on the classpath. Compile alongside Catalog.java and BookSearch.java and ArchiveAudio.java and run app.bookbuddy.SearchChecks.
+Use a disposable Android emulator. The test harness adds synthetic PDF and WAV entries to its app data and checks live AudioBookBay search and magnet extraction. For the torrent fixture, two sessions bind only to loopback with discovery disabled. No public audiobook swarm is joined. For a search-only run, pass `-e audioTitles "Title One,Title Two"` before the instrumentation component. The default searches every audiobook catalog. Add `-e catalog archive` or `-e catalog bay` to isolate those sources. Connection errors leave availability unknown. The standalone tests in `tests/SearchChecks.java` use a desktop JDK with jsoup and org.json on the classpath. Compile alongside Catalog.java, BookSearch.java, ArchiveAudio.java, AudioSources.java, and AudioSearch.java and run app.bookbuddy.SearchChecks.
 
 ```powershell
 .\gradlew.bat assembleRelease assembleReleaseAndroidTest
@@ -47,6 +47,12 @@ adb shell am instrument -w app.bookbuddy.test/app.bookbuddy.Verify
 ```
 
 ## Sources
+
+The bundled search indexes use the Sound records from Project Gutenberg's catalog and audiobook records from its Open Audiobook Collection. The app requests downloadable tracks from the indicated source when it finds a matching title.
+
+- [Project Gutenberg catalog](https://www.gutenberg.org/ebooks/offline_catalogs.html)
+- [Project Gutenberg Open Audiobook Collection](https://marhamilresearch4.blob.core.windows.net/gutenberg-public/Website/index.html)
+- [LibriVox API](https://librivox.org/api/info/)
 
 - Readest https://github.com/readest/readest/tree/cefdc9eddc68f7d47cb32d0dd6df387fe5f6e2ca
 - Reader https://github.com/readest/foliate-js/tree/4282f94c61c05c292edeec7551f7e1f234c72e15

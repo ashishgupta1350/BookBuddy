@@ -48,13 +48,13 @@ public class Verify extends Instrumentation {
   }
 
   private String audioTitles;
-  private boolean archive;
+  private String catalog;
 
   @Override
   public void onCreate(Bundle b) {
     super.onCreate(b);
     audioTitles = b == null ? null : b.getString("audioTitles");
-    archive = b != null && "archive".equals(b.getString("catalog"));
+    catalog = b == null ? "all" : b.getString("catalog", "all");
     start();
   }
 
@@ -64,9 +64,22 @@ public class Verify extends Instrumentation {
     if (audioTitles != null) {
       for (String title : audioTitles.split(",")) {
         try {
-          JSONObject batch = archive
-            ? ArchiveAudio.search(title, 1, "")
-            : Catalog.searchPage(true, title, 1, "", false);
+          JSONObject batch = switch (catalog) {
+            case "archive" -> ArchiveAudio.search(title, 1, "");
+            case "bay" -> Catalog.searchPage(true, title, 1, "", false);
+            default -> {
+              try (
+                InputStream human = getTargetContext().getAssets().open("gutenberg.tsv");
+                InputStream generated = getTargetContext().getAssets().open("open-audio.tsv")
+              ) {
+                yield AudioSearch.run(
+                  title,
+                  new String(human.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8),
+                  new String(generated.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8)
+                );
+              }
+            }
+          };
           JSONArray rows = batch.getJSONArray("rows");
           ArrayList<String> names = new ArrayList<>();
           for (int i = 0; i < rows.length(); i++) {
@@ -83,7 +96,9 @@ public class Verify extends Instrumentation {
                 r.optString("key")
             );
           }
-          result.putString(title, names.isEmpty() ? "NO MATCH" : String.join(" | ", names));
+          String value = names.isEmpty() ? "NO MATCH" : String.join(" | ", names);
+          if (batch.has("unavailable")) value += " UNAVAILABLE " + batch.getJSONArray("unavailable");
+          result.putString(title, value);
         } catch (Exception e) {
           result.putString(title, "ERROR " + e.getMessage());
         }

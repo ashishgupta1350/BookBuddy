@@ -1,5 +1,7 @@
 import {
   BookOpen,
+  FolderOpen,
+  Square,
   Bookmark,
   BookmarkPlus,
   LibraryBig,
@@ -84,7 +86,7 @@ function toast(msg) {
 window.onunhandledrejection = (e) => toast(e.reason?.message || 'Please try again');
 let tab = 'discover',
   audio = false,
-  useArchive = true,
+  audioNotice = '',
   query = '',
   results = [],
   page = 1,
@@ -107,6 +109,7 @@ const nav = () =>
     ['discover', 'Discover', Compass],
     ['library', 'Library', LibraryBig],
     ['transfers', 'Downloads', ArrowDownToLine],
+    ['device', 'On device', FolderOpen],
   ]
     .map(
       ([t, name, i]) =>
@@ -231,20 +234,20 @@ function row(r) {
     op = r.editions ? 'edition' : ready ? 'open' : b ? 'manage' : 'detail';
   const pct = Number(storage[r.id + 'pct'] || 0);
   return `<div class="row"><button class="bookbutton" data-do="${op}:${r.id}">${cover(r)}<div class="fill"><h3>${esc(r.title)}</h3><small class="crop">${esc(r.author || (r.archive ? 'Author unverified' : r.audio ? 'AudioBookBay' : 'LibGen'))}</small>
- <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
+ <small>${[...new Set((r.editions || [r]).map((f) => f.format))].map((f) => `<span class="mark">${esc(f.toUpperCase())}</span>`).join(' ')} ${esc(inShelf && pct ? pct + '% complete' : r.editions?.length > 1 ? [r.language, r.editions.length + ' editions'].filter(Boolean).join(' · ') : r.info)}${r.audio && r.source && !inShelf ? ` · ${esc(r.source)}` : ''}</small></div></button>${inShelf ? btn('manage:' + r.id, MoreHorizontal, 'Book options', 'round flat tiny') : btn(op + ':' + r.id, ready ? Check : b ? ArrowRight : Download, r.editions ? 'Choose edition' : ready ? 'Open' : b ? 'Manage' : 'Download', 'round tiny', 18)}</div>`;
 }
 function discover() {
-  const suggestions = audio
-    ? ['Pride and Prejudice', 'Frankenstein', 'Sherlock Holmes']
-    : ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
-  const src = audio ? (useArchive ? 'Internet Archive' : 'AudioBookBay') : 'LibGen';
+  const suggestions = ['Jane Austen', 'H. G. Wells', 'Virginia Woolf', 'Franz Kafka'];
+  const src = audio ? 'Audiobooks' : 'LibGen';
   return `${!query ? `<div class="banner">${landscape}<span class="eyebrow">Discover</span><h1>${audio ? 'Stories worth<br>listening to.' : 'Find your<br>next read.'}</h1><button class="cta" data-do="focus">${ico(Search, 17)} Explore ${audio ? 'audio' : 'books'}</button></div>` : ''}
  <div class="segment"><button class="${!audio ? 'chosen' : ''}" data-do="source:book">${ico(BookOpen, 18)} Ebooks</button><button class="${audio ? 'chosen' : ''}" data-do="source:audio">${ico(Headphones, 18)} Audiobooks</button></div>
- ${audio ? `<div class="chips audioSources"><button class="${useArchive ? 'chosen' : ''}" data-do="catalog:archive">Internet Archive</button><button class="${!useArchive ? 'chosen' : ''}" data-do="catalog:bay">AudioBookBay</button></div>` : ''}
+
  <form id="search">${ico(Search, 20)}<input id="q" type="search" aria-label="Search ${src}" name="query" required maxlength="160" placeholder="Search ${src}" value="${esc(query)}"><button aria-label="Search" class="round">${ico(ArrowRight)}</button></form>
  ${
    !query
-     ? `<p class="hint">Search ${src} by title or author.</p><section><h2>${audio ? 'Try a classic' : 'Explore by author'}</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
+     ? audio
+       ? '<p class="hint">Search by title or author across all audiobook sources.</p>'
+       : `<p class="hint">Search ${src} by title or author.</p><section><h2>Explore by author</h2><div class="chips">${suggestions.map((q) => `<button data-do="quick:${q}">${q}</button>`).join('')}</div></section>
  ${
    books.some((b) => b.state === 'ready')
      ? `<section><div class="between"><h2>Recently added</h2><button class="text" data-do="tab:library">See all</button></div>${books
@@ -274,11 +277,97 @@ function discover() {
      ? '<div class="empty"><div class="load"></div><p>Searching the catalog…</p></div>'
      : error
        ? `<div class="empty"><p>${esc(error)}</p><button class="cta secondary" data-do="retry">Try again</button></div>`
-       : `${audio && results.some((r) => r.broadened) ? '<p class="hint">Showing possible title matches. Check the author before downloading.</p>' : ''}<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : audio ? '<p class="hint">No matching recordings here. Try the other catalog or search by title alone.</p>' : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
+       : `${audio && results.some((r) => r.broadened) ? '<p class="hint">Showing possible title matches. Check the author before downloading.</p>' : ''}<small>${results.length} ${results.length === 1 ? 'result' : 'results'}${page > 1 || searchPages[page - 1]?.next ? ` · Page ${page}` : ''}</small>${results.length ? results.map(row).join('') : audio ? '<p class="hint">No matching recordings here. Try a shorter title or the author’s name.</p>' : '<p class="hint">No matches here. Try a shorter title or author name.</p>'}
+ ${audio && !busy && audioNotice ? `<p class="hint catalog-status">${esc(audioNotice)}</p>` : ''}
  ${page > 1 || searchPages[page - 1]?.next ? `<div class="between" style="margin-top:18px"><button class="text" data-do="prev" ${page === 1 ? 'disabled' : ''}>Previous</button><button class="text" data-do="next" ${searchPages[page - 1]?.next ? '' : 'disabled'}>Next</button></div>` : ''}`
  }</section>`
  }`;
 }
+let local = { rows: [], folders: [] },
+  localQuery = '',
+  localFilter = 'all',
+  localBusy = false,
+  selecting = false,
+  deviceLimit = 100;
+const selected = new Set();
+
+function device() {
+  const formats = [...new Set(local.rows.map((b) => b.format))].sort();
+  return `<div class="between"><h1>On device</h1><button class="text" data-do="folder">${ico(Plus, 17)} Add folder</button></div>
+  <p class="hint">${local.folders.length ? esc(local.folders.length + ' ' + (local.folders.length === 1 ? 'folder' : 'folders') + ' connected') : 'Choose a folder to find ebooks and audio files on this device.'}</p>
+  ${
+    local.folders.length
+      ? `<div class="device-filters"><input id="localQuery" type="search" placeholder="Search files" aria-label="Search files" value="${esc(localQuery)}"><select id="localType" aria-label="File format"><option value="all">All formats</option>${formats.map((f) => `<option ${f === localFilter ? 'selected' : ''} value="${esc(f)}">${esc(f.toUpperCase())}</option>`).join('')}</select></div>
+  <div class="between"><button class="text" data-do="selectFiles">${selecting ? 'Done' : 'Select files'}</button><button class="text" data-do="refreshFiles">Refresh</button></div>`
+      : ''
+  }
+  <div id="deviceRows"></div>`;
+}
+
+function renderDeviceRows() {
+  if (!$('deviceRows')) return;
+  const query = localQuery.toLowerCase().trim();
+  const rows = local.rows.filter(
+    (b) =>
+      (localFilter === 'all' || b.format === localFilter) &&
+      (b.title + ' ' + b.folder).toLowerCase().includes(query),
+  );
+  $('deviceRows').innerHTML =
+    (selecting
+      ? `<div class="between device-selection"><small>${selected.size} selected</small><button class="text red" data-do="confirmFiles" ${selected.size ? '' : 'disabled'}>${ico(Trash2, 16)} Delete</button></div>`
+      : '') +
+    (localBusy ? '<p class="hint">Scanning folders…</p>' : '') +
+    (local.partial ? '<p class="hint">Some files could not be scanned.</p>' : '') +
+    rows
+      .slice(0, deviceLimit)
+      .map(
+        (
+          b,
+        ) => `<div class="row"><button class="bookbutton" data-do="${selecting ? 'toggleFile' : 'openFile'}:${b.id}" ${selecting && !b.canDelete ? 'disabled' : ''}>
+    ${selecting ? `<span class="mark" aria-label="${selected.has(b.id) ? 'Selected' : 'Unselected'}">${ico(selected.has(b.id) ? Check : Square, 18)}</span>` : cover(b)}
+    <div class="fill"><h3>${esc(b.title)}</h3><small><span class="mark">${esc(b.format.toUpperCase())}</span> ${esc(b.folder)}</small></div></button></div>`,
+      )
+      .join('') +
+    (rows.length > deviceLimit
+      ? `<button class="wide cta secondary" data-do="moreFiles">Show more files (${rows.length - deviceLimit})</button>`
+      : '') +
+    (!rows.length && !localBusy && local.folders.length ? '<p class="hint">No files match.</p>' : '');
+}
+
+function bindDevice() {
+  renderDeviceRows();
+  if ($('localQuery'))
+    $('localQuery').oninput = (e) => {
+      localQuery = e.target.value;
+      deviceLimit = 100;
+      renderDeviceRows();
+    };
+  if ($('localType'))
+    $('localType').onchange = (e) => {
+      localFilter = e.target.value;
+      deviceLimit = 100;
+      renderDeviceRows();
+    };
+}
+
+async function refreshDevice() {
+  if (localBusy) return;
+  localBusy = true;
+  renderDeviceRows();
+  try {
+    local = await call('deviceList');
+    local.rows.sort((a, b) => a.title.localeCompare(b.title));
+    if (localFilter !== 'all' && !local.rows.some((b) => b.format === localFilter)) localFilter = 'all';
+    const deletable = new Set(local.rows.filter((b) => b.canDelete).map((b) => b.id));
+    for (const id of selected) if (!deletable.has(id)) selected.delete(id);
+  } catch (e) {
+    toast(e.message);
+  } finally {
+    localBusy = false;
+    if (tab === 'device') render();
+  }
+}
+
 function library() {
   const all = books.filter((b) => b.state === 'ready'),
     rows = all.filter((b) => libFilter === 'all' || b.audio === (libFilter === 'audio'));
@@ -307,7 +396,7 @@ function transfers() {
             (
               b,
             ) => `<div class="row"><div class="fill"><button class="row" style="border:none;padding:0" data-do="manage:${b.id}">${cover(b)}<div class="fill"><h3>${esc(b.title)}</h3><small>${esc(b.detail)}</small></div>${ico(MoreHorizontal)}</button>
- ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.archive ? 'Internet Archive' : b.audio ? 'Torrent' : 'LibGen'}</small>
+ ${b.pct >= 0 ? `<div class="meter"><i style="width:${b.pct}%"></i></div>` : ''}<div class="between"><small>${b.pct >= 0 ? b.pct + '%' : 'Connecting'} · ${b.source || (b.archive ? 'Internet Archive' : b.audio ? 'Torrent' : 'LibGen')}</small>
  ${b.state === 'working' ? '<button class="text" data-do="pause">Pause</button>' : b.state === 'ready' ? `<button class="text" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'} ${ico(ArrowRight, 16)}</button>` : `<button class="text" data-do="detail:${b.id}">${b.state === 'error' ? 'Retry' : b.audio ? 'Resume' : 'Restart'}</button>`}</div></div></div>`,
           )
           .join('')
@@ -321,8 +410,9 @@ function transfers() {
 }
 function render() {
   if (current) return;
-  app.innerHTML = `<main>${header()}${tab === 'library' ? library() : tab === 'transfers' ? transfers() : discover()}</main>${nav()}`;
+  app.innerHTML = `<main>${header()}${tab === 'library' ? library() : tab === 'transfers' ? transfers() : tab === 'device' ? device() : discover()}</main>${nav()}`;
   mini();
+  if (tab === 'device') bindDevice();
   if ($('search'))
     $('search').onsubmit = (e) => {
       e.preventDefault();
@@ -354,6 +444,7 @@ async function search(str, p = 1, reset = true) {
   page = p;
   error = '';
   results = [];
+  audioNotice = '';
   busy = !!query;
   go('discover');
   if (!query) return;
@@ -363,7 +454,7 @@ async function search(str, p = 1, reset = true) {
       const prev = searchPages[p - 2];
       const data = await call('search', {
         audio,
-        archive: useArchive,
+
         query,
         page: prev?.next || 1,
         terms: prev?.terms || '',
@@ -371,16 +462,20 @@ async function search(str, p = 1, reset = true) {
         author: scope === 'author',
       });
       if (id !== searchId) return;
+      if (audio && data.unavailable?.length)
+        audioNotice = 'Unavailable for this search · ' + data.unavailable.join(', ');
       const rows = audio ? data.rows : groupBooks(data.rows);
       for (let i = 0; i < Math.max(1, rows.length); i += 25)
         searchPages.push({
           rows: rows.slice(i, i + 25),
           terms: data.terms,
+          note: audioNotice,
           next: i + 25 < rows.length || data.next,
         });
       batch = searchPages[p - 1];
     }
     results = batch.rows;
+    audioNotice = batch.note || '';
   } catch (e) {
     if (id === searchId) error = e.message;
   }
@@ -400,8 +495,8 @@ function detail(b) {
     `<p>${esc(b.author || (b.archive ? 'Author unverified' : ''))}<br>${esc(b.format.toUpperCase())} · ${esc(b.info)}</p>
  ${
    ok
-     ? `<p>${b.archive ? `Internet Archive · ${esc(b.collection)} · ${b.trackCount} ${b.trackCount === 1 ? 'track' : 'tracks'}. Downloads directly to your library. Community uploads may be mislabeled or incomplete.` : b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
- <p class="hint">Only download ${b.audio && !b.archive ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive ? 'Download audio' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
+     ? `<p>${b.archive ? `${esc(b.source || 'Internet Archive')} · ${esc(b.collection)} · ${b.trackCount} ${b.trackCount === 1 ? 'track' : 'tracks'}. Downloads directly to your library. Community uploads may be mislabeled or incomplete.` : b.direct ? `${esc(b.source)}. Downloads directly to your library.` : b.audio ? 'BitTorrent connects directly to peers. They can see your IP address and receive pieces while downloading. Sharing stops when complete. Mobile data charges may apply.' : 'BookBuddy checks the file against the LibGen catalog before saving it.'}</p>
+ <p class="hint">Only download ${b.audio && !b.archive && !b.direct ? 'and share ' : ''}books you have permission to use.</p><button class="wide cta" data-do="download:${b.id}">${ico(Download, 18)} ${b.archive || b.direct ? 'Download audio' : b.audio ? 'Start torrent' : 'Download ebook'}</button>`
      : '<p>Choose a different edition. This format isn’t supported by the reader yet.</p>'
  }`,
   );
@@ -413,14 +508,14 @@ function manage(b) {
       b.state === 'working'
         ? '<button class="cta wide" data-do="pause">Pause download</button>'
         : `${b.state === 'ready' ? `<button class="wide cta" data-do="open:${b.id}">${b.audio ? 'Listen' : 'Read'}</button>` : `<button class="wide cta" data-do="detail:${b.id}">Try again</button>`}
- <button class="row red" data-do="confirm:${b.id}">${ico(Trash2, 18)} Remove from device</button>`
+ <button class="row red" data-do="confirm:${b.id}">${ico(Trash2, 18)} Remove from library</button>`
     }`,
   );
 }
 async function about() {
   modal(
     'BookBuddy',
-    `<p>Android preview · 0.1.2</p><p>Your library stays on this device. Search terms go to the selected catalog. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
+    `<p>Android preview · 0.1.3</p><p>Your library stays on this device. Search terms go to audiobook catalogs or LibGen. Choose folders to let BookBuddy list local files. No ads, paid plans or account required.</p><p>Based on Readest and OpenlibExtended. Distributed under GNU AGPL v3.</p><button class="row" data-do="notice:notices">Acknowledgements</button><button class="row" data-do="notice:license">Open-source license</button>`,
   );
 }
 
@@ -713,11 +808,18 @@ window.back = () => {
   else if (tab !== 'discover') go('discover');
   else call('exit');
 };
-window.imported = (msg) => {
+window.imported = async (b) => {
+  if (current) closeBook();
+  sheet.close();
   libFilter = 'all';
-  tab = 'library';
-  refresh();
-  toast(msg);
+  if (tab !== 'device') tab = 'library';
+  await refresh();
+  await openBook(record(b.id) || b);
+};
+window.importFailed = toast;
+window.folderChanged = () => {
+  go('device');
+  refreshDevice();
 };
 document.addEventListener('click', async (e) => {
   const target = e.target.closest('[data-do]');
@@ -740,8 +842,56 @@ document.addEventListener('click', async (e) => {
   )
     sheet.close();
   switch (op) {
+    case 'folder':
+      await call('chooseFolder');
+      break;
+    case 'refreshFiles':
+      await refreshDevice();
+      break;
+    case 'moreFiles':
+      deviceLimit += 100;
+      renderDeviceRows();
+      break;
+    case 'selectFiles':
+      selecting = !selecting;
+      selected.clear();
+      render();
+      break;
+    case 'toggleFile':
+      if (selected.has(id)) selected.delete(id);
+      else selected.add(id);
+      renderDeviceRows();
+      break;
+    case 'openFile': {
+      target.disabled = true;
+      try {
+        await window.imported(await call('deviceOpen', { id }));
+      } finally {
+        target.disabled = false;
+      }
+      break;
+    }
+    case 'confirmFiles':
+      modal(
+        'Delete selected files?',
+        `<p>Delete ${selected.size} original ${selected.size === 1 ? 'file' : 'files'} from storage? Saved library copies will remain.</p><button data-do="deleteFiles" class="wide cta">Delete ${selected.size === 1 ? 'file' : 'files'}</button>`,
+      );
+      break;
+    case 'deleteFiles': {
+      const outcome = await call('deviceDelete', { ids: [...selected] });
+      selected.clear();
+      selecting = false;
+      await refreshDevice();
+      toast(
+        outcome.removed +
+          ' deleted' +
+          (outcome.failed ? ' · ' + outcome.failed + ' could not be deleted' : ''),
+      );
+      break;
+    }
     case 'tab':
       go(id);
+      if (id === 'device') refreshDevice();
       break;
     case 'about':
       about();
@@ -758,10 +908,7 @@ document.addEventListener('click', async (e) => {
     case 'focus':
       $('q').focus();
       break;
-    case 'catalog':
-      useArchive = id === 'archive';
-      search($('q').value);
-      break;
+
     case 'source':
       audio = id === 'audio';
       search($('q').value);
@@ -801,7 +948,7 @@ document.addEventListener('click', async (e) => {
       break;
     case 'confirm':
       modal(
-        'Remove book?',
+        'Remove from library?',
         `<p>This will delete the local copy of ${esc(b.title)} from BookBuddy.</p><button data-do="delete:${id}" class="wide cta">Remove</button>`,
       );
       break;

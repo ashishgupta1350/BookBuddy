@@ -21,7 +21,11 @@ final class ArchiveAudio {
   }
 
   static JSONObject json(String path) throws Exception {
-    HttpsURLConnection c = Catalog.open(ROOT + path, null);
+    return jsonUrl(ROOT + path);
+  }
+
+  static JSONObject jsonUrl(String url) throws Exception {
+    HttpsURLConnection c = Catalog.open(url, null);
     try (InputStream in = c.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
       byte[] buf = new byte[16384];
       int n;

@@ -110,6 +110,29 @@ public class SearchChecks {
     );
     meta.getJSONObject("metadata").put("access-restricted-item", "true");
     check(ArchiveAudio.select(meta).length() == 0, "exclude restricted item");
+    JSONObject sameRecording = new JSONObject(match.toString()).put("source", "Duplicate");
+    check(
+      AudioSearch.merge("rich dad poor dad", new ArrayList<>(List.of(collection, match, sameRecording)))
+        .getJSONObject(0)
+        .getString("id")
+        .equals(match.getString("id")),
+      "combined search ranks the title first"
+    );
+    check(
+      AudioSearch.merge(
+        "rich dad poor dad",
+        new ArrayList<>(List.of(collection, match, sameRecording))
+      ).length() == 2,
+      "same item appears once"
+    );
+    check(
+      AudioSources.matches("The Time Machine by H G Wells", "Time Machine", "H. G. Wells"),
+      "title plus author across sources"
+    );
+    check(
+      !AudioSources.matches("Famesick", "Pride and Prejudice", "Jane Austen"),
+      "reject unrelated audiobook results"
+    );
     if (args.length > 0) {
       Document html = Jsoup.parse(new java.io.File(args[0]), "UTF-8", "https://audiobookbay.lu/");
       check(

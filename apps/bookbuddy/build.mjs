@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 const out = 'src/main/assets/';
 mkdirSync(out, { recursive: true });
 for (const file of ['index.html', 'style.css']) copyFileSync('web/' + file, out + file);
+for (const file of ['gutenberg.tsv', 'open-audio.tsv']) copyFileSync('catalog/' + file, out + file);
 copyFileSync(
   'node_modules/@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2',
   out + 'sans.woff2',

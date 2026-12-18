@@ -18,12 +18,17 @@ public class MainActivity extends Activity {
 
   static final String ORIGIN = "https://bookbuddy.invalid";
   private WebView view;
+  private DeviceBooks deviceBooks;
+  private Uri pendingBook;
+  private boolean pageReady;
   private final ExecutorService pool = Executors.newFixedThreadPool(3);
   private final Map<String, JSONObject> hits = new ConcurrentHashMap<>();
   private final android.util.LruCache<String, byte[]> covers = new android.util.LruCache<>(80);
 
   public void onCreate(Bundle state) {
     super.onCreate(state);
+    deviceBooks = new DeviceBooks(this);
+    pendingBook = getIntent().getData();
     view = new WebView(this);
     android.widget.FrameLayout root = new android.widget.FrameLayout(this);
     root.addView(view);
@@ -60,6 +65,15 @@ public class MainActivity extends Activity {
     );
     view.setWebViewClient(
       new WebViewClient() {
+        public void onPageFinished(WebView w, String url) {
+          pageReady = true;
+          if (pendingBook != null) {
+            Uri next = pendingBook;
+            pendingBook = null;
+            openUri(next);
+          }
+        }
+
         public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest r) {
           return r.isForMainFrame() || !"blob".equals(r.getUrl().getScheme());
         }
@@ -145,7 +159,9 @@ public class MainActivity extends Activity {
               if (!isDestroyed()) reply.postMessage(result.toString());
             });
           };
-          if (Set.of("search", "delete").contains(op)) pool.execute(task);
+          if (
+            Set.of("search", "delete", "deviceList", "deviceOpen", "deviceDelete").contains(op)
+          ) pool.execute(task);
           else task.run();
         } catch (JSONException ignored) {}
       }
@@ -163,17 +179,16 @@ public class MainActivity extends Activity {
     String id = r.optString("id");
     switch (r.getString("op")) {
       case "search":
-        JSONObject batch =
-          r.getBoolean("audio") && r.optBoolean("archive", true)
-            ? ArchiveAudio.search(r.getString("query"), r.optInt("page", 1), r.optString("terms", ""))
-            : Catalog.searchPage(
-                r.getBoolean("audio"),
-                r.getString("query"),
-                r.optInt("page", 1),
-                r.optString("terms", ""),
-                r.optBoolean("all", false),
-                r.optBoolean("author", false)
-              );
+        JSONObject batch = r.getBoolean("audio")
+          ? AudioSearch.run(r.getString("query"), asset("gutenberg.tsv"), asset("open-audio.tsv"))
+          : Catalog.searchPage(
+              r.getBoolean("audio"),
+              r.getString("query"),
+              r.optInt("page", 1),
+              r.optString("terms", ""),
+              r.optBoolean("all", false),
+              r.optBoolean("author", false)
+            );
         JSONArray a = batch.getJSONArray("rows");
         if (hits.size() > 1200) hits.clear();
         for (int i = 0; i < a.length(); i++) {
@@ -208,6 +223,22 @@ public class MainActivity extends Activity {
           .remove(id + "p")
           .apply();
         break;
+      case "deviceList":
+        return deviceBooks.list();
+      case "deviceOpen":
+        return deviceBooks.open(id);
+      case "deviceDelete":
+        return deviceBooks.remove(r.getJSONArray("ids"));
+      case "chooseFolder":
+        startActivityForResult(
+          new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION |
+              Intent.FLAG_GRANT_WRITE_URI_PERMISSION |
+              Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+          ),
+          8
+        );
+        break;
       case "pick":
         Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
           .addCategory(Intent.CATEGORY_OPENABLE)
@@ -238,64 +269,58 @@ public class MainActivity extends Activity {
     return true;
   }
 
+  private String asset(String name) throws IOException {
+    try (InputStream in = getAssets().open(name)) {
+      return new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+    }
+  }
+
+  private void script(String js) {
+    runOnUiThread(() -> {
+      if (!isDestroyed()) view.evaluateJavascript(js, null);
+    });
+  }
+
+  private void openUri(Uri uri) {
+    pool.execute(() -> {
+      try {
+        script("window.imported(" + deviceBooks.importBook(uri) + ")");
+      } catch (Exception e) {
+        script(
+          "window.importFailed(" +
+            JSONObject.quote(Objects.toString(e.getMessage(), "Cannot import this file")) +
+            ")"
+        );
+      }
+    });
+  }
+
+  @Override
+  public void onNewIntent(Intent intent) {
+    super.onNewIntent(intent);
+    setIntent(intent);
+    if (intent.getData() == null) return;
+    if (pageReady) openUri(intent.getData());
+    else pendingBook = intent.getData();
+  }
+
+  @Override
   public void onActivityResult(int code, int result, Intent data) {
     super.onActivityResult(code, result, data);
-    if (code != 7 || result != RESULT_OK || data == null) return;
-    Uri uri = data.getData();
-    pool.execute(() -> {
-      String msg;
-      File dir = null;
-      try {
-        String name;
-        try (
-          Cursor cur = getContentResolver().query(
-            uri,
-            new String[] { OpenableColumns.DISPLAY_NAME },
-            null,
-            null,
-            null
-          )
-        ) {
-          if (cur == null || !cur.moveToFirst()) throw new IOException("Cannot read selection");
-          name = cur.getString(0);
-        }
-        String fmt = Catalog.ext(name);
-        boolean audio = Catalog.AUDIO.contains(fmt);
-        if (!audio && !Catalog.BOOK.contains(fmt)) throw new IOException(
-          "Select a supported ebook or audio file"
-        );
-        JSONObject row = Catalog.item(
-          UUID.randomUUID().toString(),
-          audio,
-          name.substring(0, name.lastIndexOf('.')),
-          "On this device",
-          fmt,
-          "Imported"
-        );
-        dir = Shelf.dir(this, row.getString("id"));
-        dir.mkdirs();
-        File f = new File(dir, "book." + fmt);
-        try (
-          InputStream in = getContentResolver().openInputStream(uri);
-          OutputStream out = new FileOutputStream(f)
-        ) {
-          byte[] b = new byte[65536];
-          int n;
-          while ((n = in.read(b)) != -1) out.write(b, 0, n);
-        }
-        Shelf.finish(this, row, new JSONArray().put(f.getName()));
-        msg = "Added to library";
-      } catch (Exception e) {
-        msg = Objects.toString(e.getMessage(), "Import failed");
-        if (dir != null) try {
-          Shelf.erase(dir);
-        } catch (Exception ignored) {}
-      }
-      String js = "window.imported(" + JSONObject.quote(msg) + ")";
-      runOnUiThread(() -> {
-        if (!isDestroyed()) view.evaluateJavascript(js, null);
-      });
-    });
+    if (result != RESULT_OK || data == null || data.getData() == null) return;
+    if (code == 7) {
+      openUri(data.getData());
+      return;
+    }
+    if (code == 8) try {
+      int access =
+        data.getFlags() &
+        (Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+      getContentResolver().takePersistableUriPermission(data.getData(), access);
+      script("window.folderChanged()");
+    } catch (Exception e) {
+      script("window.importFailed('Android could not grant access to that folder')");
+    }
   }
 
   public void onBackPressed() {

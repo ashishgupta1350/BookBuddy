@@ -105,11 +105,13 @@ public class Transfer extends Service {
       row = Shelf.read(this, id);
       File dir = Shelf.dir(this, id);
       dir.mkdirs();
-      JSONArray files = row.optBoolean("archive")
-        ? archive(row, dir)
-        : row.getBoolean("audio")
-          ? torrent(row, dir)
-          : ebook(row, dir);
+      JSONArray files = row.has("direct")
+        ? direct(row, dir)
+        : row.optBoolean("archive")
+          ? archive(row, dir)
+          : row.getBoolean("audio")
+            ? torrent(row, dir)
+            : ebook(row, dir);
       check();
       Shelf.finish(this, row, files);
     } catch (Exception | LinkageError e) {
@@ -164,6 +166,64 @@ public class Transfer extends Service {
       throw new IOException("File did not match the catalog checksum. Try another edition.");
     }
     return new JSONArray().put(dest.getName());
+  }
+
+  JSONArray direct(JSONObject row, File dir) throws Exception {
+    JSONArray tracks = row.getJSONArray("direct");
+    if (tracks.length() == 0 || tracks.length() > 1000) throw new IOException("Invalid audio tracks");
+    JSONArray saved = new JSONArray();
+    byte[] buffer = new byte[65536];
+    for (int i = 0; i < tracks.length(); i++) {
+      check();
+      String url = tracks.getString(i);
+      if (!AudioSources.trustedTrack(url)) throw new IOException("Audio host changed");
+      String name = String.format(Locale.ROOT, "%03d.mp3", i + 1);
+      File destination = new File(dir, name);
+      saved.put(name);
+      if (destination.isFile() && destination.length() > 0) continue;
+      HttpsURLConnection connection = Catalog.open(url, null);
+      stream = connection;
+      File partial = new File(dir, "track.part");
+      long expected = connection.getContentLengthLong(),
+        written = 0;
+      try {
+        String mime = Objects.toString(connection.getContentType(), "").toLowerCase(Locale.ROOT);
+        if (
+          !mime.startsWith("audio/") && !mime.startsWith("application/octet-stream")
+        ) throw new IOException("The host did not return audio");
+        if (expected > dir.getUsableSpace() - 50_000_000L) throw new IOException(
+          "Not enough free space"
+        );
+        try (
+          InputStream input = connection.getInputStream();
+          OutputStream output = new FileOutputStream(partial)
+        ) {
+          int n;
+          while ((n = input.read(buffer)) != -1) {
+            check();
+            written += n;
+            if (written > 1_073_741_824L || dir.getUsableSpace() < 50_000_000L) throw new IOException(
+              "Audio track exceeds available space or the 1 GB limit"
+            );
+            output.write(buffer, 0, n);
+            double part = expected > 0 ? Math.min(1, written / (double) expected) : 0;
+            progress(
+              row,
+              "Downloading track " + (i + 1) + " of " + tracks.length(),
+              (int) ((100 * (i + part)) / tracks.length())
+            );
+          }
+        }
+      } finally {
+        stream = null;
+        connection.disconnect();
+      }
+      if (written == 0 || (expected >= 0 && expected != written)) throw new IOException(
+        "Incomplete audio track. Retry this download."
+      );
+      if (!partial.renameTo(destination)) throw new IOException("Cannot save audio track");
+    }
+    return saved;
   }
 
   JSONArray archive(JSONObject row, File dir) throws Exception {

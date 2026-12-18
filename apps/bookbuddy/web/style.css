@@ -780,3 +780,29 @@ button.row {
 dialog:focus {
   outline: none;
 }
+.device-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin: 12px 0;
+}
+.device-filters input,
+.device-filters select {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  padding: 11px;
+}
+.device-selection {
+  padding: 7px 10px;
+  background: var(--pale);
+  border-radius: 10px;
+  margin-top: 5px;
+}
+.catalog-status {
+  font-size: 12px;
+}
+nav button {
+  min-width: 0;
+}
